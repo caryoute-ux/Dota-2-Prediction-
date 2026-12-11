@@ -451,7 +451,6 @@ const ROLES=['Carry','Midlane','Offlane','Soft Support','Hard Support'];
 const POS={"Anti-Mage":[1],"Arc Warden":[1,2],"Bloodseeker":[1,3],"Chaos Knight":[1,3],"Clinkz":[1,2,4],"Drow Ranger":[1],"Faceless Void":[1,3],"Gyrocopter":[1,4],"Juggernaut":[1],"Lifestealer":[1],"Luna":[1],"Medusa":[1,2],"Morphling":[1,2],"Naga Siren":[1,4],"Phantom Assassin":[1],"Phantom Lancer":[1],"Riki":[1,4],"Slark":[1],"Spectre":[1],"Sven":[1],"Terrorblade":[1],"Troll Warlord":[1],"Ursa":[1],"Wraith King":[1,3],"Monkey King":[1,2,4],"Muerta":[1,4],"Kez":[1,2],"Templar Assassin":[2,1],"Razor":[1,3,2],"Weaver":[1,4],"Lone Druid":[1,3,2],"Alchemist":[1,2],"Shadow Fiend":[2,1],"Sniper":[2,1,4],"Windranger":[2,3,4,1],"Lina":[2,1,4],"Tiny":[2,4,1],"Nature's Prophet":[3,4,1],"Dragon Knight":[2,3,1],"Bristleback":[3,1],"Abaddon":[3,5,1],"Marci":[4,3,1],"Dawnbreaker":[3,4,1],"Meepo":[2,1],"Broodmother":[3,2,1],"Huskar":[2,1,3],"Viper":[2,3],"Necrophos":[2,3,1],"Leshrac":[2,4],"Death Prophet":[2,3],"Storm Spirit":[2],"Ember Spirit":[2],"Void Spirit":[2],"Puck":[2,3],"Queen of Pain":[2],"Invoker":[2,4],"Outworld Destroyer":[2],"Zeus":[2,4],"Tinker":[2,4,5],"Kunkka":[2,3],"Pangolier":[2,3,4],"Batrider":[2,3,4],"Pugna":[2,4,5],"Lycan":[3,1],"Visage":[3,2,4],"Beastmaster":[3],"Timbersaw":[3,2],"Night Stalker":[3],"Axe":[3],"Mars":[3],"Centaur Warrunner":[3],"Tidehunter":[3],"Underlord":[3],"Slardar":[3],"Legion Commander":[3],"Primal Beast":[3,2],"Doom":[3],"Sand King":[3,4],"Dark Seer":[3],"Brewmaster":[3],"Earthshaker":[4,3,2],"Magnus":[3,2,4],"Enigma":[3,4],"Omniknight":[3,5],"Spirit Breaker":[4,3],"Clockwerk":[4,3],"Tusk":[4],"Earth Spirit":[4,2],"Bounty Hunter":[4],"Nyx Assassin":[4],"Mirana":[4,2],"Rubick":[4,5,2],"Phoenix":[4,3],"Pudge":[4,3,2],"Techies":[4],"Hoodwink":[4],"Snapfire":[4,2],"Skywrath Mage":[4,5,2],"Dark Willow":[4],"Grimstroke":[4,5],"Elder Titan":[4,5,3],"Keeper of the Light":[4,5,2],"Venomancer":[4,5,3],"Vengeful Spirit":[4,5],"Shadow Demon":[4,5],"Silencer":[4,5,2],"Jakiro":[5,4],"Lion":[5,4],"Shadow Shaman":[5,4],"Crystal Maiden":[5,4],"Witch Doctor":[5,4],"Dazzle":[5,4,2],"Oracle":[5],"Disruptor":[5,4],"Lich":[5,4],"Warlock":[5],"Bane":[5,4],"Ancient Apparition":[5,4],"Chen":[5],"Enchantress":[5,4,3],"Io":[5,4],"Treant Protector":[5,4],"Undying":[5,4,3],"Winter Wyvern":[5,4,3],"Ogre Magi":[5,4,3],"Ringmaster":[4,5],"Largo":[5,4]};
 const REGION={11:'US West',12:'US East',13:'Europe West',14:'Korea and Japan',15:'Southeast Asia',16:'Dubai',17:'Australia',18:'Russia',19:'Europe East',20:'South America',21:'South Africa',22:'China',23:'China',24:'Chile',25:'Peru',26:'India',27:'Southeast Asia'};
 const API='https://api.opendota.com/api';
-const STZ_URLS=['https://raw.githubusercontent.com/caryoute-ux/Dota-2-Prediction-/main/data/stratz.json','data/stratz.json'];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=(x,d=0)=>(100*x).toFixed(d)+'%';
@@ -476,7 +475,6 @@ const DB={db:null,mem:{},
 async function loadAll(){
   await DB.open();
   const [heroes,matches,model,log,set,meta,stz]=await Promise.all(['heroes','matches','model','log','set','meta','stz'].map(k=>DB.get(k)));
-  if(stz)setStz(stz);
   if(heroes)setHeroes(heroes);
   if(matches)S.matches=matches;
   if(model)S.model=model;
@@ -487,11 +485,6 @@ async function loadAll(){
 }
 function setHeroes(h){S.heroes=h.slice().sort((a,b)=>a.name.localeCompare(b.name));S.hmap={};for(const x of S.heroes)S.hmap[x.id]=x}
 function setStz(o){if(!o||!Array.isArray(o.rows)||!o.rows.length)return false;S.stz=Core.indexStz(o.rows);S.stzMeta={updated:o.updated||'',rows:o.rows.length};return true}
-async function refreshStz(){
-  for(const u of STZ_URLS){try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)continue;const o=await r.json();
-    if(setStz(o)){DB.set('stz',o);return true}}catch(e){}}
-  return false;
-}
 const saveSet=()=>DB.set('set',S.set),saveLog=()=>DB.set('log',S.log),saveMeta=()=>DB.set('meta',S.meta);
 
 function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)}
@@ -540,7 +533,7 @@ function pickerHTML(team,slot,taken,deltas){
     return `<button data-act="pick" data-hero="${h.id}" ${taken.has(h.id)?'disabled':''}>${esc(h.name)}${dv}</button>`};
   const side=team==='R'?'Radiant ':team==='D'?'Dire ':'';
   return `<div class="picker"><div class="bar"><p>Pick the ${side}${role}</p><input type="search" id="q" placeholder="Search heroes" value="${esc(S.q)}" aria-label="Search heroes"></div>
-    ${fit.length?`<div class="grid-label">Usual ${role} picks${deltas?', best fit first (win chance change, points)':(S.stz?', most played first':'')}</div><div class="grid">${fit.map(btn).join('')}</div>`:''}
+    ${fit.length?`<div class="grid-label">Usual ${role} picks${deltas?', best fit first (win chance change, points)':''}</div><div class="grid">${fit.map(btn).join('')}</div>`:''}
     ${rest.length?`<div class="grid-label">Other heroes</div><div class="grid">${rest.map(btn).join('')}</div>`:''}
     ${!list.length?'<p class="note">No hero matches that search.</p>':''}</div>`;
 }
@@ -577,7 +570,7 @@ function predictionHTML(pr){
     <div class="tug-lab"><span>Radiant</span><span>Dire</span></div>
     ${k}
     <h3 style="margin-top:14px">Match rank estimated from the picks</h3>${mmrHTML(pr.mmr)}
-    <p class="note">${pr.roles?'Roles count: the forecast uses how each hero performs in the lane you gave it (STRATZ data).':'Roles do not change the forecast yet. Set up the STRATZ data in the Data tab to switch that on.'}</p>
+    <p class="note">Role slots organize the draft and sort the hero list. The forecast itself goes by which heroes are picked, not by lane.</p>
     <p class="note">On held-out matches the win model called ${pct(rep.win.acc,1)} right (always picking one side: ${pct(rep.win.baseAcc,1)}). A draft only tells part of the story.</p>
     <button class="btn" data-act="save" ${pr.picks<10?'disabled':''}>${pr.picks<10?'Pick all ten heroes to save':'Save prediction'}</button>
   </div>`;
@@ -746,14 +739,6 @@ function renderData(){
           :`<button class="btn" data-act="sync">Collect matches and retrain</button>`}
       ${m.lastError?`<p class="note neg">${esc(m.lastError)}</p>`:''}
     </div>
-    <h2>STRATZ role data</h2>
-    <div class="card">
-      ${S.stzMeta?`<p style="margin:0">Loaded: ${S.stzMeta.rows.toLocaleString()} hero, rank and position records${S.stzMeta.updated?', collected '+new Date(S.stzMeta.updated).toLocaleString():''}.</p>
-        <p class="note">This tells the model how each hero does in each lane at each rank, so the role slots now change the forecasts. It refreshes once a day from your repository.</p>`
-      :`<p style="margin:0">Not set up yet.</p>
-        <p class="note">STRATZ blocks requests from web pages, so a daily job in your GitHub repository collects it and this app reads the saved file. It needs your STRATZ token stored as a repository secret named STRATZ_TOKEN.</p>`}
-      <button class="btn ghost" data-act="stz">Reload STRATZ data</button>
-    </div>
     <h2>Patch</h2>
     <div class="card">
       <p style="margin:0">${m.patch?`Current patch <b>${esc(m.patch)}</b>, released ${new Date(m.patchTs*1000).toLocaleDateString()}.`:'Patch not loaded yet.'}${m.newPatch?' <span class="gold">New patch detected on the last update.</span>':''}</p>
@@ -774,7 +759,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.3</p>`;
+    <p class="note">App version 1.4</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -939,7 +924,6 @@ document.addEventListener('click',ev=>{
   else if(a==='ins'){S.ins.view=t.dataset.view;render()}
   else if(a==='grp'){S.ins.group=t.dataset.group==='all'?'all':+t.dataset.group;render()}
   else if(a==='sync')sync();
-  else if(a==='stz'){toast('Checking for STRATZ data');refreshStz().then(ok=>{toast(ok?'STRATZ role data loaded.':'No STRATZ data file found in the repository yet.');render()})}
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
   else if(a==='export'){const blob=new Blob([JSON.stringify({v:1,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
@@ -963,7 +947,7 @@ document.addEventListener('change',ev=>{
       DB.set('heroes',S.heroes);DB.set('matches',S.matches);saveLog();saveMeta();saveSet();S.fb=Core.fitFeedback(S.log);retrain();toast('Backup restored.');render();
     }catch(e){toast('That file is not a Dota Draft Lab backup.')}};f.readAsText(ev.target.files[0])}
 });
-loadAll().then(()=>{if(!S.heroes.length)setTab('data');else render();refreshStz().then(ok=>{if(ok)render()})});
+loadAll().then(()=>{if(!S.heroes.length)setTab('data');else render()});
 </script>
 </body>
 </html>
