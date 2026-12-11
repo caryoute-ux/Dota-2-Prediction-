@@ -87,8 +87,8 @@ nav.tabs button.on{color:var(--text);border-top-color:var(--gold)}
 .kills span{font-size:12px;color:var(--muted)}
 .kills .over b{color:var(--gold)}
 svg.dist{display:block;width:100%;height:84px;margin-top:6px}
-.mmr{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;align-items:end;height:74px;margin-top:6px}
-.mmr div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:12px;color:var(--muted)}
+.mmr{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-items:end;height:74px;margin-top:6px}
+.mmr div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:11px;color:var(--muted)}
 .mmr i{display:block;background:var(--line);border-radius:3px 3px 0 0;min-height:2px}
 .mmr .top i{background:var(--gold)}
 .mmr .top{color:var(--text)}
@@ -147,9 +147,10 @@ progress{width:100%;height:10px;accent-color:var(--gold)}
 <script id="core">
 /* Prediction core. No DOM access, so it can be tested outside the browser. */
 const Core=(()=>{
-const BANDS=['Archon','Legend','Ancient','Divine','Immortal'];
-const MMR=['2,300 to 3,100','3,100 to 3,850','3,850 to 4,600','4,600 to 5,400','5,400 and up'];
-const GROUP=[0,0,1,1,2];
+const BANDS=['Crusader','Archon','Legend','Ancient','Divine','Immortal'];
+const NB=BANDS.length,BI=BANDS.map((_,i)=>i);
+const MMR=['1,540 to 2,300','2,300 to 3,100','3,100 to 3,850','3,850 to 4,600','4,600 to 5,400','5,400 and up'];
+const GROUP=[0,0,0,1,1,2];
 const sig=z=>1/(1+Math.exp(-z));
 const lgt=p=>Math.log(p/(1-p));
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
@@ -160,7 +161,7 @@ function shuffle(a,r){for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1)
 function prep(matches,ix,o){
   const rows=[];
   for(const m of matches){
-    if(m.b<0||m.b>4)continue;
+    if(m.b<0||m.b>=NB)continue;
     const r=m.r.map(h=>ix[h]),d=m.d.map(h=>ix[h]);
     if(r.length!==5||d.length!==5||r.some(x=>x===undefined)||d.some(x=>x===undefined))continue;
     const age=Math.max(0,(o.now-m.t)/86400);
@@ -247,7 +248,7 @@ function fitWin(rows,H){
 
 function fitDur(rows,H){
   const c=rows.reduce((s,m)=>s+m.ld*m.w,0)/rows.reduce((s,m)=>s+m.w,0);
-  const d=new Float64Array(H),G=new Float64Array(H).fill(1),gb=new Float64Array(5),Gb=new Float64Array(5).fill(1);
+  const d=new Float64Array(H),G=new Float64Array(H).fill(1),gb=new Float64Array(NB),Gb=new Float64Array(NB).fill(1);
   const r0=rng(3),order=rows.map((_,i)=>i);
   for(let ep=0;ep<6;ep++){shuffle(order,r0);
     for(const oi of order){const m=rows[oi];let p=c+gb[m.b];for(const a of m.r)p+=d[a];for(const a of m.d)p+=d[a];
@@ -266,8 +267,8 @@ function killMu(K,D,r,d,b){
 }
 function trainKill(rows,H,D,seed){
   const mean=rows.reduce((s,m)=>s+m.k*m.w,0)/rows.reduce((s,m)=>s+m.w,0);
-  const K={k0:Math.log(mean),kh:new Float64Array(H),kb:new Float64Array(5),beta:0.5,mean};
-  const G={k0:1,kh:new Float64Array(H).fill(1),kb:new Float64Array(5).fill(1),beta:1};
+  const K={k0:Math.log(mean),kh:new Float64Array(H),kb:new Float64Array(NB),beta:0.5,mean};
+  const G={k0:1,kh:new Float64Array(H).fill(1),kb:new Float64Array(NB).fill(1),beta:1};
   const r0=rng(seed),order=rows.map((_,i)=>i);
   for(let ep=0;ep<25;ep++){shuffle(order,r0);
     for(const oi of order){const m=rows[oi],mu=killMu(K,D,m.r,m.d,m.b),e=(mu-m.k)/mean*m.w;
@@ -302,7 +303,7 @@ function fitKill(rows,H,D,line){
   if(n<40)return {K:null,rep};
   const mean=kr.reduce((s,m)=>s+m.k,0)/n;rep.mean=mean;rep.overRate=kr.filter(m=>m.k>line).length/n;
   if(n<250){
-    const K={k0:Math.log(mean),kh:new Float64Array(H),kb:new Float64Array(5),beta:0,mean,flat:true};
+    const K={k0:Math.log(mean),kh:new Float64Array(H),kb:new Float64Array(NB),beta:0,mean,flat:true};
     K.r=dispersion(kr,()=>mean);rep.flat=true;return {K,rep};
   }
   const cut=Math.floor(n*0.8),tr=kr.slice(0,cut),ho=kr.slice(cut);
@@ -317,28 +318,29 @@ function fitKill(rows,H,D,line){
 }
 
 function fitMmr(heroes,rows,H){
-  const cnt=[0,1,2,3,4].map(()=>new Float64Array(H));let fromStats=true;
-  heroes.forEach((h,i)=>{for(let b=0;b<5;b++){const v=h.picks&&h.picks[b];if(typeof v!=='number')fromStats=false;else cnt[b][i]=v}});
+  const cnt=BI.map(()=>new Float64Array(H));let fromStats=true;
+  heroes.forEach((h,i)=>{for(let b=0;b<NB;b++){const v=h.picks&&h.picks[b];if(typeof v!=='number')fromStats=false;else cnt[b][i]=v}});
   if(!fromStats||cnt.some(c=>c.reduce((s,x)=>s+x,0)<1000)){
     fromStats=false;cnt.forEach(c=>c.fill(0));
     for(const m of rows)for(const a of m.r.concat(m.d))cnt[m.b][a]+=1;
   }
   const lp=cnt.map(c=>{const tot=c.reduce((s,x)=>s+x,0)+H;return Array.from(c,x=>Math.log((x+1)/tot))});
-  const pri=new Float64Array(5).fill(1);for(const m of rows)pri[m.b]+=m.w;
+  const pri=new Float64Array(NB).fill(1);
+  if(fromStats)for(let b=0;b<NB;b++)pri[b]=cnt[b].reduce((s,x)=>s+x,0);else for(const m of rows)pri[m.b]+=m.w;
   const ps=pri.reduce((s,x)=>s+x,0),lprior=Array.from(pri,x=>Math.log(x/ps));
   const M={lp,lprior,T:0.5,fromStats};
   const sample=rows.length>4000?rows.filter((_,i)=>i%Math.ceil(rows.length/4000)===0):rows;
   let bestT=0.5,bestL=Infinity;
   for(let T=0.1;T<=1.51;T+=0.1){M.T=T;let L=0;for(const m of sample)L-=Math.log(Math.max(1e-9,mmrProbs(M,m.r,m.d)[m.b]));if(L<bestL){bestL=L;bestT=T}}
   M.T=bestT;
-  let acc=0,near=0;for(const m of sample){const p=mmrProbs(M,m.r,m.d);let a=0;for(let b=1;b<5;b++)if(p[b]>p[a])a=b;if(a===m.b)acc++;if(Math.abs(a-m.b)<=1)near++}
-  const maj=Math.max(...pri)/ps;
+  let acc=0,near=0;for(const m of sample){const p=mmrProbs(M,m.r,m.d);let a=0;for(let b=1;b<NB;b++)if(p[b]>p[a])a=b;if(a===m.b)acc++;if(Math.abs(a-m.b)<=1)near++}
+  const sc=BI.map(()=>0);for(const m of sample)sc[m.b]++;const maj=Math.max(...sc)/(sample.length||1);
   M.rep={n:sample.length,acc:acc/(sample.length||1),near:near/(sample.length||1),base:maj,T:bestT,fromStats};
   return M;
 }
 function mmrProbs(M,r,d){
   const s=M.lprior.slice();
-  for(let b=0;b<5;b++){for(const a of r)s[b]+=M.T*M.lp[b][a];for(const a of d)s[b]+=M.T*M.lp[b][a]}
+  for(let b=0;b<NB;b++){for(const a of r)s[b]+=M.T*M.lp[b][a];for(const a of d)s[b]+=M.T*M.lp[b][a]}
   const mx=Math.max(...s);let t=0;const p=s.map(x=>{const e=Math.exp(x-mx);t+=e;return e});
   return p.map(x=>x/t);
 }
@@ -354,9 +356,9 @@ function train(heroes,matches,o){
 
 /* STRATZ role data: rows of [heroId, band 0..4, position 1..5, matches, wins] */
 function indexStz(rows){
-  const pos=new Map(),all=new Map(),tot=[0,1,2,3,4].map(()=>[0,0,0,0,0,0]),share=new Map();
+  const pos=new Map(),all=new Map(),tot=BI.map(()=>[0,0,0,0,0,0]),share=new Map();
   for(const [h,b,p,m,w] of rows){
-    if(!(b>=0&&b<5&&p>=1&&p<=5))continue;
+    if(!(b>=0&&b<NB&&p>=1&&p<=5))continue;
     pos.set(h+'|'+b+'|'+p,[m,w]);const k=h+'|'+b,a=all.get(k)||[0,0];a[0]+=m;a[1]+=w;all.set(k,a);tot[b][p]+=m;
     const sh=share.get(h)||[0,0,0,0,0,0];sh[p]+=m;sh[0]+=m;share.set(h,sh);
   }
@@ -376,15 +378,15 @@ function predict(model,R,D,o){
   let mp0;
   if(stz){
     const M=model.mmr,sc=M.lprior.slice();
-    for(let b=0;b<5;b++)for(const [h,p] of rs.concat(ds)){const e=stz.pos.get(h+'|'+b+'|'+p);
+    for(let b=0;b<NB;b++)for(const [h,p] of rs.concat(ds)){const e=stz.pos.get(h+'|'+b+'|'+p);
       sc[b]+=M.T*(stz.tot[b][p]>0?Math.log(((e?e[0]:0)+1)/(stz.tot[b][p]+H)):M.lp[b][model.ix[h]])}
     const mx=Math.max(...sc);let t=0;mp0=sc.map(x=>{const e=Math.exp(x-mx);t+=e;return e}).map(x=>x/t);
   }else mp0=mmrProbs(model.mmr,r,d);
   let mp=mp0;
   if(fb&&fb.mb){let t=0;mp=mp0.map((x,b)=>{const v=x*Math.exp(fb.mb[b]);t+=v;return v}).map(x=>x/t)}
-  const wb=o.band==='auto'?mp:[0,1,2,3,4].map(b=>b===o.band?1:0);
+  const wb=o.band==='auto'?mp:BI.map(b=>b===o.band?1:0);
   let p0=0;
-  for(let b=0;b<5;b++)if(wb[b]>0){
+  for(let b=0;b<NB;b++)if(wb[b]>0){
     let rz=0;if(stz){for(const [h,p] of rs)rz+=roleDelta(stz,h,p,b);for(const [h,p] of ds)rz-=roleDelta(stz,h,p,b)}
     p0+=wb[b]*sig(model.cal.a*winZ(model.win,r,d,GROUP[b],H)+model.cal.b+rz);
   }
@@ -394,13 +396,13 @@ function predict(model,R,D,o){
   if(model.kill){
     const K=model.kill,line=o.line,max=170,pmf=new Array(max+1).fill(0);
     let mu0=0,over=0,under=0;
-    for(let b=0;b<5;b++)if(wb[b]>0){
+    for(let b=0;b<NB;b++)if(wb[b]>0){
       const m0=killMu(K,model.dur,r,d,b),m=m0*(fb?fb.m:1);mu0+=wb[b]*m0;
       over+=wb[b]*(1-nbCdf(line,m,K.r));under+=wb[b]*nbCdf(line-1,m,K.r);
       const pm=nbPmf(max,m,K.r);for(let k=0;k<=max;k++)pmf[k]+=wb[b]*pm[k];
     }
     out.mu0=mu0;out.mu=mu0*(fb?fb.m:1);out.over=over;out.under=under;out.push=Math.max(0,1-over-under);out.pmf=pmf;out.flat=!!K.flat;
-    let dl=0;for(let b=0;b<5;b++)dl+=wb[b]*durPred(model.dur,r,d,b);out.minutes=Math.exp(dl);
+    let dl=0;for(let b=0;b<NB;b++)dl+=wb[b]*durPred(model.dur,r,d,b);out.minutes=Math.exp(dl);
   }
   return out;
 }
@@ -412,10 +414,10 @@ function fitFeedback(entries){
   const use=v.slice(0,n),cal=platt(use.map(e=>e.z0),use.map(e=>e.result.win==='R'?1:0),null,15);
   const kk=use.filter(e=>e.mu0>0&&e.result.kills>=0);let m=1;
   if(kk.length){const sm=kk.reduce((s,e)=>s+e.mu0,0),sk=kk.reduce((s,e)=>s+e.result.kills,0),kap=10*sm/kk.length;m=clamp((sk+kap)/(sm+kap),0.7,1.4)}
-  const kb=use.filter(e=>e.result.band>=0&&e.result.band<=4);let mb=null;
+  const kb=use.filter(e=>e.result.band>=0&&e.result.band<NB);let mb=null;
   if(kb.length>=10){
-    const c=[0,0,0,0,0],q=[0,0,0,0,0];
-    for(const e of kb){c[e.result.band]++;const pr=e.mmr0||e.mmr;for(let b=0;b<5;b++)q[b]+=pr[b]/kb.length}
+    const c=BI.map(()=>0),q=BI.map(()=>0);
+    for(const e of kb){c[e.result.band]++;const pr=e.mmr0||e.mmr;for(let b=0;b<NB;b++)q[b]+=pr[b]/kb.length}
     mb=q.map((qb,b)=>{qb=Math.max(qb,1e-3);return Math.log((c[b]+20*qb)/(kb.length+20))-Math.log(qb)});
   }
   return {a:cal.a,b:cal.b,m,mb,n,nb:kb.length};
@@ -426,7 +428,7 @@ function insights(heroes,matches,model,o){
   const hs=heroes.map(h=>({id:h.id,name:h.name,g:0,w:0,kg:0,ks:0,ko:0}));
   const pg=new Map();let games=0,kg=0,ks=0,ko=0;
   for(const m of matches){
-    if(m.b<0||m.b>4)continue;if(o.group!=='all'&&GROUP[m.b]!==o.group)continue;
+    if(m.b<0||m.b>=NB)continue;if(o.group!=='all'&&GROUP[m.b]!==o.group)continue;
     if(o.since&&m.t<o.since)continue;
     const r=m.r.map(h=>ix[h]),d=m.d.map(h=>ix[h]);if(r.concat(d).some(x=>x===undefined))continue;
     games++;const hasK=m.k>=0;if(hasK){kg++;ks+=m.k;if(m.k>o.line)ko++}
@@ -460,6 +462,7 @@ const POS={"Anti-Mage":[1],"Arc Warden":[1,2],"Bloodseeker":[1,3],"Chaos Knight"
 const REGION={11:'US West',12:'US East',13:'Europe West',14:'Korea and Japan',15:'Southeast Asia',16:'Dubai',17:'Australia',18:'Russia',19:'Europe East',20:'South America',21:'South Africa',22:'China',23:'China',24:'Chile',25:'Peru',26:'India',27:'Southeast Asia'};
 const API='https://api.opendota.com/api';
 const $=s=>document.querySelector(s);
+const NB=Core.NB;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=(x,d=0)=>(100*x).toFixed(d)+'%';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -480,6 +483,11 @@ const DB={db:null,mem:{},
   set(k,v){this.mem[k]=v;if(!this.db)return Promise.resolve();
     return new Promise(res=>{try{const t=this.db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=()=>res();t.onerror=()=>res()}catch(e){res()}})}
 };
+function upgradeData(matches,log,heroes){
+  for(const m of matches)if(m.b>=0)m.b+=1;
+  for(const e of log){e.band+=1;if(e.result&&e.result.band>=0)e.result.band+=1;if(e.mmr)e.mmr=[0].concat(e.mmr);if(e.mmr0)e.mmr0=[0].concat(e.mmr0)}
+  for(const h of heroes){if(h.picks&&h.picks.length===5)h.picks=[undefined].concat(h.picks);if(h.wins&&h.wins.length===5)h.wins=[undefined].concat(h.wins)}
+}
 async function loadAll(){
   await DB.open();
   const [heroes,matches,model,log,set,meta,stz]=await Promise.all(['heroes','matches','model','log','set','meta','stz'].map(k=>DB.get(k)));
@@ -489,7 +497,12 @@ async function loadAll(){
   if(log)S.log=log;
   if(set)Object.assign(S.set,set);
   if(meta)Object.assign(S.meta,meta);
+  if(S.meta.dv!==2){
+    upgradeData(S.matches,S.log,S.heroes);S.model=null;S.meta.dv=2;
+    DB.set('matches',S.matches);DB.set('heroes',S.heroes);DB.set('model',null);saveLog();saveMeta();
+  }
   S.fb=Core.fitFeedback(S.log);
+  if(!S.model&&S.matches.length>=300){try{retrain()}catch(e){}}
 }
 function setHeroes(h){S.heroes=h.slice().sort((a,b)=>a.name.localeCompare(b.name));S.hmap={};for(const x of S.heroes)S.hmap[x.id]=x}
 function setStz(o){if(!o||!Array.isArray(o.rows)||!o.rows.length)return false;S.stz=Core.indexStz(o.rows);S.stzMeta={updated:o.updated||'',rows:o.rows.length};return true}
@@ -557,7 +570,7 @@ function distSVG(pmf,line){
     <line x1="${x(line)}" x2="${x(line)}" y1="2" y2="${Hh-14}" stroke="#ece6d6" stroke-dasharray="3 3"/>${ticks}</svg>`;
 }
 function mmrHTML(mp){
-  let top=0;for(let b=1;b<5;b++)if(mp[b]>mp[top])top=b;
+  let top=0;for(let b=1;b<NB;b++)if(mp[b]>mp[top])top=b;
   return `<div class="mmr">${mp.map((p,b)=>`<div class="${b===top?'top':''}"><i style="height:${Math.round(p*100)}%"></i>${Core.BANDS[b]}<br>${pct(p)}</div>`).join('')}</div>
   <p class="note">Most likely ${Core.BANDS[top]}, roughly ${Core.MMR[top]} MMR.</p>`;
 }
@@ -641,7 +654,7 @@ function renderInsights(){
   const v=S.ins,line=S.set.line;
   const I=Core.insights(S.heroes,S.matches,S.model,{group:v.group,line,since:patchCutoff()||0});
   const seg=`<div class="seg" role="group" aria-label="Insight type">${[['win','Hero win rates'],['pairs','Duos'],['kills','Kill games']].map(([k,l])=>`<button data-act="ins" data-view="${k}" class="${v.view===k?'on':''}">${l}</button>`).join('')}</div>
-    <div class="chips" style="margin-top:8px" role="group" aria-label="Bracket group">${[['all','All brackets'],[0,'Archon and Legend'],[1,'Ancient and Divine'],[2,'Immortal']].map(([g,l])=>`<button data-act="grp" data-group="${g}" class="${v.group===g?'on':''}">${l}</button>`).join('')}</div>`;
+    <div class="chips" style="margin-top:8px" role="group" aria-label="Bracket group">${[['all','All brackets'],[0,'Crusader to Legend'],[1,'Ancient and Divine'],[2,'Immortal']].map(([g,l])=>`<button data-act="grp" data-group="${g}" class="${v.group===g?'on':''}">${l}</button>`).join('')}</div>`;
   let body='';
   if(I.games<200)body=`<div class="empty"><b>Only ${I.games} matches in this group on the current patch.</b> Collect more before trusting any ranking here.</div>`;
   else if(v.view==='win'){
@@ -676,7 +689,7 @@ function logStats(){
     if((p>=.5)===(y===1))acc++;br+=(p-y)*(p-y);ll-=y?Math.log(p):Math.log(1-p);
     if(e.mu>0&&e.result.kills>=0){kn++;mae+=Math.abs(e.mu-e.result.kills);
       if(e.result.kills!==e.line){oun++;if((e.over>=e.under)===(e.result.kills>e.line))ou++}}}
-  const rk=v.filter(e=>e.result.band>=0&&e.result.band<=4);
+  const rk=v.filter(e=>e.result.band>=0&&e.result.band<NB);
   return {n:v.length,acc:acc/v.length,brier:br/v.length,ll:ll/v.length,ou:oun?ou/oun:null,oun,mae:kn?mae/kn:null,
     rn:rk.length,rex:rk.filter(e=>e.band===e.result.band).length,rnear:rk.filter(e=>Math.abs(e.band-e.result.band)<=1).length};
 }
@@ -702,14 +715,14 @@ function renderLog(){
       let kt='';
       if(k>=0&&e.mu>0){const okK=k===e.line?null:(e.over>=e.under)===(k>e.line);
         kt=`${okK===null?'':`<span class="tag ${okK?'ok':'no'}">${k>e.line?'Over':'Under'} ${e.line} ${okK?'called':'missed'}</span>`}<p class="note">${k} kills, forecast was ${e.mu.toFixed(0)}.</p>`}
-      const rb=e.result.band,rt=rb>=0&&rb<=4?`<span class="tag ${rb===e.band?'ok':'no'}">Rank ${Core.BANDS[rb]}, estimated ${Core.BANDS[e.band]}</span>`:'';
+      const rb=e.result.band,rt=rb>=0&&rb<NB?`<span class="tag ${rb===e.band?'ok':'no'}">Rank ${Core.BANDS[rb]}, estimated ${Core.BANDS[e.band]}</span>`:'';
       res=`<span class="tag ${okW?'ok':'no'}">${y?'Radiant':'Dire'} won, ${okW?'called':'missed'}</span>${rt}${kt}
         <button class="btn ghost" data-act="unres" data-id="${e.id}">Change result</button>`;
     }else{
       res=`<div class="seg" role="group" aria-label="Winner"><button data-act="win" data-id="${e.id}" data-w="R" class="${e.draftWin==='R'?'on':''}">Radiant won</button><button data-act="win" data-id="${e.id}" data-w="D" class="${e.draftWin==='D'?'on':''}">Dire won</button></div>
         <div class="two"><div><label class="f" for="rk${e.id}">Radiant kills</label><input class="f" id="rk${e.id}" inputmode="numeric" pattern="[0-9]*"></div>
         <div><label class="f" for="dk${e.id}">Dire kills</label><input class="f" id="dk${e.id}" inputmode="numeric" pattern="[0-9]*"></div></div>
-        <div class="two"><div><label class="f" for="bd${e.id}">Rank shown after the game</label><select class="f" id="bd${e.id}"><option value="-1">Not shown</option><option value="-2">Below Archon</option>${Core.BANDS.map((n,b)=>`<option value="${b}">${n}</option>`).join('')}</select></div>
+        <div class="two"><div><label class="f" for="bd${e.id}">Rank shown after the game</label><select class="f" id="bd${e.id}"><option value="-1">Not shown</option><option value="-2">Below Crusader</option>${Core.BANDS.map((n,b)=>`<option value="${b}">${n}</option>`).join('')}</select></div>
         <div><label class="f" for="mid${e.id}">Match ID (optional)</label><input class="f" id="mid${e.id}" inputmode="numeric" pattern="[0-9]*"></div></div>
         <button class="btn" data-act="result" data-id="${e.id}">Save result</button>
         <button class="btn ghost" data-act="fetch" data-id="${e.id}">Fill the result from OpenDota by match ID</button>`;
@@ -725,7 +738,7 @@ function renderData(){
   const calls=2+Number(s.pages||0)+Number(s.details||0);
   const reg={};for(const x of S.matches){const r=REGION[Math.floor(x.c/10)]||'Other';reg[r]=(reg[r]||0)+1}
   const regs=Object.entries(reg).sort((a,b)=>b[1]-a[1]);
-  const bands=[0,0,0,0,0];for(const x of S.matches)if(x.b>=0&&x.b<5)bands[x.b]++;
+  const bands=Core.BANDS.map(()=>0);for(const x of S.matches)if(x.b>=0&&x.b<NB)bands[x.b]++;
   let rep='';
   if(S.model){const r=S.model.report;
     rep=`<h2>Model check</h2><div class="card"><table>
@@ -772,7 +785,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.6</p>`;
+    <p class="note">App version 1.7</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -805,10 +818,10 @@ const teamArr=v=>(Array.isArray(v)?v:String(v||'').split(',')).map(Number).filte
 function parsePublic(x){
   if(x.lobby_type!==undefined&&x.lobby_type!==7)return null;
   if(x.game_mode!==undefined&&x.game_mode!==22)return null;
-  const b=Math.floor((x.avg_rank_tier||0)/10)-4;if(b<0||b>4)return null;
+  const tier=x.avg_rank_tier||0,b=tier>=76?5:Math.floor(tier/10)-3;if(b<0||b>5)return null;
   const r=teamArr(x.radiant_team),d=teamArr(x.dire_team);if(r.length!==5||d.length!==5)return null;
   if(!(x.duration>=600))return null;
-  return {i:x.match_id,t:x.start_time,u:x.duration,b,w:!!x.radiant_win,r,d,k:-1,c:x.cluster||0};
+  return {i:x.match_id,t:x.start_time,u:x.duration,b,a:tier,w:!!x.radiant_win,r,d,k:-1,c:x.cluster||0};
 }
 function matchKills(d){
   if(!d)return null;
@@ -825,7 +838,7 @@ async function sync(){
   try{
     const hs=await api('/heroStats');
     if(!Array.isArray(hs)||!hs.length)throw new Error('OpenDota returned no hero list.');
-    setHeroes(hs.map(h=>({id:h.id,name:h.localized_name,roles:h.roles||[],picks:[4,5,6,7,8].map(t=>h[t+'_pick']),wins:[4,5,6,7,8].map(t=>h[t+'_win'])})));
+    setHeroes(hs.map(h=>({id:h.id,name:h.localized_name,roles:h.roles||[],picks:[3,4,5,6,7,8].map(t=>h[t+'_pick']),wins:[3,4,5,6,7,8].map(t=>h[t+'_win'])})));
     await DB.set('heroes',S.heroes);
     await sleep(delay);
     const pl=await api('/constants/patch');
@@ -834,7 +847,7 @@ async function sync(){
     const have=new Map(S.matches.map(m=>[m.i,m]));let added=0,cursor=null,firstMax=null,stride=0,lastMin=null,bad=0,skipped=0,run=0;
     for(let p=0;p<pages&&!S.stop;p++){
       setSync(0.02+0.48*p/pages,`Collecting ranked matches, page ${p+1} of ${pages} (${added.toLocaleString()} new)`);
-      const prm={min_rank:40,max_rank:85};if(cursor)prm.less_than_match_id=cursor;
+      const prm={min_rank:p%4===3?70:30,max_rank:85};if(cursor)prm.less_than_match_id=cursor;
       const page=await api('/publicMatches',prm,true);
       if(page===undefined||(page&&!Array.isArray(page))){skipped++;bad++;stride=0;cursor=lastMin;if(bad>=4)break;await sleep(delay);continue}
       if(!page||!page.length){if(stride>0&&lastMin){stride=0;cursor=lastMin;continue}break}
@@ -892,7 +905,7 @@ async function fetchResult(e){
       if(e.r.some(h=>!rad.has(h))){toast('The teams are swapped compared with this prediction. Enter the result by hand.');return}}
     const k=matchKills(d);let band=+$('#bd'+e.id).value;
     const tiers=(d.players||[]).map(p=>p.rank_tier).filter(x=>x>=10);
-    if(tiers.length>=5){const avg=tiers.reduce((s,x)=>s+Math.floor(x/10)+(x%10)/6,0)/tiers.length;band=Math.floor(avg)-4;if(band<0)band=-2;if(band>4)band=4}
+    if(tiers.length>=5){const avg=tiers.reduce((s,x)=>s+Math.floor(x/10)+(x%10)/6,0)/tiers.length;band=avg>=7.9?5:Math.floor(avg)-3;if(band<0)band=-2;if(band>5)band=5}
     e.result={win:d.radiant_win?'R':'D',kills:k===null?-1:k,rk:d.radiant_score,dk:d.dire_score,matchId:Number(mid),duration:d.duration,band};
     afterResult();
   }catch(err){toast(err.message)}
@@ -914,7 +927,7 @@ document.addEventListener('click',ev=>{
     render()}
   else if(a==='reset-live'){S.boards.R.fill(null);S.boards.D.fill(null);S.live={team:'R',slot:0};render()}
   else if(a==='save'){const pr=predictLive();if(!pr||pr.picks<10)return;
-    let band=0;for(let b=1;b<5;b++)if(pr.mmr[b]>pr.mmr[band])band=b;
+    let band=0;for(let b=1;b<NB;b++)if(pr.mmr[b]>pr.mmr[band])band=b;
     S.log.push({id:Date.now(),ts:nowS(),r:S.boards.R.slice(),d:S.boards.D.slice(),band,bandMode:'auto',p:pr.p,z0:pr.z0,
       mu:pr.mu||0,mu0:pr.mu0||0,over:pr.over||0,under:pr.under||0,line:S.set.line,mmr:pr.mmr,mmr0:pr.mmr0,patch:S.meta.patch,result:null});
     saveLog();toast('Prediction saved. Enter the result in the Results tab after the game.')}
@@ -934,7 +947,7 @@ document.addEventListener('click',ev=>{
   else if(a==='goto-data')setTab('data');
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
-  else if(a==='export'){const blob=new Blob([JSON.stringify({v:1,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
+  else if(a==='export'){const blob=new Blob([JSON.stringify({v:2,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
     const u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download='dota-draft-lab-backup.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
   else if(a==='wipe'){if(t.dataset.sure){S.matches=[];S.model=null;DB.set('matches',[]);DB.set('model',null);toast('Stored matches deleted. Saved predictions were kept.');render()}
     else{t.dataset.sure='1';t.textContent='Tap again to delete all matches'}}
@@ -951,6 +964,7 @@ document.addEventListener('change',ev=>{
   else if(id==='bal'){S.set.balDate=v;saveSet()}
   else if(id==='imp'&&ev.target.files[0]){const f=new FileReader();f.onload=()=>{try{const d=JSON.parse(f.result);
       if(!Array.isArray(d.matches)||!Array.isArray(d.heroes))throw 0;
+      if(d.v!==2)upgradeData(d.matches,Array.isArray(d.log)?d.log:[],d.heroes);if(d.meta)d.meta.dv=2;
       setHeroes(d.heroes);S.matches=d.matches;S.log=Array.isArray(d.log)?d.log:[];Object.assign(S.meta,d.meta||{});Object.assign(S.set,d.set||{},{key:S.set.key});
       DB.set('heroes',S.heroes);DB.set('matches',S.matches);saveLog();saveMeta();saveSet();S.fb=Core.fitFeedback(S.log);retrain();toast('Backup restored.');render();
     }catch(e){toast('That file is not a Dota Draft Lab backup.')}};f.readAsText(ev.target.files[0])}
