@@ -726,16 +726,16 @@ function setTab(t){S.tab=t;S.q='';document.querySelectorAll('section.tab').forEa
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));render();window.scrollTo(0,0)}
 
 /* ---------- OpenDota ---------- */
-async function api(path,params){
+async function api(path,params,soft){
   const q=new URLSearchParams(params||{});if(S.set.key)q.set('api_key',S.set.key);
   const url=API+path+(q.toString()?'?'+q:'');
   for(let attempt=0;attempt<5;attempt++){
-    let res;try{res=await fetch(url)}catch(e){if(attempt<4){await sleep(3000);continue}throw new Error('Could not reach OpenDota. Check the connection and try again.')}
+    let res;try{res=await fetch(url)}catch(e){if(attempt<(soft?1:4)){await sleep(3000);continue}if(soft)return undefined;throw new Error('Could not reach OpenDota. Check the connection and try again.')}
     S.meta.calls++;
     if(res.status===429){if(S.sync)setSync(S.sync.frac,'OpenDota asked to slow down. Waiting 20 seconds.');await sleep(20000);continue}
     if(res.status===404)return null;
     if(res.status===401||res.status===403)throw new Error('OpenDota rejected the API key. Check it in the field above.');
-    if(!res.ok){if(attempt<4){await sleep(4000);continue}throw new Error('OpenDota returned error '+res.status+'.')}
+    if(!res.ok){if(attempt<(soft?1:4)){await sleep(4000);continue}if(soft){api.lastStatus=res.status;return undefined}throw new Error('OpenDota returned error '+res.status+'.')}
     return res.json();
   }
   throw new Error('OpenDota rate limit reached. Stored what was collected so far; try again later.');
@@ -771,17 +771,19 @@ async function sync(){
     const pl=await api('/constants/patch');
     if(Array.isArray(pl)&&pl.length){const last=pl.slice().sort((a,b)=>new Date(a.date)-new Date(b.date)).pop();
       S.meta.newPatch=!!S.meta.patch&&S.meta.patch!==last.name;S.meta.patch=last.name;S.meta.patchTs=Math.floor(new Date(last.date).getTime()/1000)}
-    const have=new Map(S.matches.map(m=>[m.i,m]));let added=0,cursor=null,firstMax=null,stride=0;
+    const have=new Map(S.matches.map(m=>[m.i,m]));let added=0,cursor=null,firstMax=null,stride=0,lastMin=null,bad=0,skipped=0,run=0;
     for(let p=0;p<pages&&!S.stop;p++){
       setSync(0.02+0.48*p/pages,`Collecting ranked matches, page ${p+1} of ${pages} (${added.toLocaleString()} new)`);
       const prm={min_rank:40,max_rank:85};if(cursor)prm.less_than_match_id=cursor;
-      const page=await api('/publicMatches',prm);
-      if(!Array.isArray(page)||!page.length)break;
+      const page=await api('/publicMatches',prm,true);
+      if(page===undefined||(page&&!Array.isArray(page))){skipped++;bad++;stride=0;cursor=lastMin;if(bad>=4)break;await sleep(delay);continue}
+      if(!page||!page.length){if(stride>0&&lastMin){stride=0;cursor=lastMin;continue}break}
+      bad=0;
       let mn=Infinity,mx=0,tmn=Infinity,tmx=0;
       for(const x of page){mn=Math.min(mn,x.match_id);mx=Math.max(mx,x.match_id);tmn=Math.min(tmn,x.start_time);tmx=Math.max(tmx,x.start_time);
         const m=parsePublic(x);if(m&&!have.has(m.i)){have.set(m.i,m);added++}}
       if(p===0){firstMax=mx;const rate=tmx>tmn?(mx-mn)/(tmx-tmn):0;stride=rate>0?rate*(Number(S.set.span)||10)*86400/pages:0}
-      cursor=Math.min(mn,stride>0?Math.floor(firstMax-(p+1)*stride):mn);
+      lastMin=mn;cursor=Math.min(mn,stride>0?Math.floor(firstMax-(p+1)*stride):mn);
       await sleep(delay);
     }
     S.matches=[...have.values()].sort((a,b)=>b.t-a.t).slice(0,60000);
@@ -791,7 +793,9 @@ async function sync(){
     const todo=cand.slice(0,nDet);let got=0;
     for(let i=0;i<todo.length&&!S.stop;i++){
       setSync(0.5+0.45*i/todo.length,`Fetching kill counts, match ${i+1} of ${todo.length}`);
-      const d=await api('/matches/'+todo[i].i);const k=matchKills(d);
+      const d=await api('/matches/'+todo[i].i,null,true);
+      if(d===undefined){skipped++;run++;if(run>=8)break;await sleep(delay);continue}
+      run=0;const k=matchKills(d);
       if(k===null)todo[i].k=-2;else{todo[i].k=k;got++}
       if(i%50===49)await DB.set('matches',S.matches);
       await sleep(delay);
@@ -799,6 +803,7 @@ async function sync(){
     await DB.set('matches',S.matches);
     setSync(0.97,'Training the models');await sleep(50);
     const ok=retrain();S.meta.lastSync=nowS();
+    if(skipped)S.meta.lastError=`${skipped} ${skipped===1?'request':'requests'} failed on OpenDota's side${api.lastStatus?' (error '+api.lastStatus+')':''} and ${skipped===1?'was':'were'} skipped. Everything else was stored; run the update again later to fill the gap.`;
     toast(ok?`Added ${added.toLocaleString()} matches and ${got} kill counts. Models retrained.`:'Fewer than 300 usable matches so far. Collect more.');
   }catch(e){
     S.meta.lastError=e.message||String(e);
