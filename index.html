@@ -778,6 +778,9 @@ function renderData(){
     <h2>Stored matches</h2>
     <div class="card"><div class="stat"><div><b>${S.matches.length.toLocaleString()}</b><span>ranked matches</span></div><div><b>${post.toLocaleString()}</b><span>on current patch</span></div><div><b>${withK.toLocaleString()}</b><span>with kill counts</span></div></div>
       ${S.matches.length?`<p class="note">By bracket: ${bands.map((n,b)=>`${Core.BANDS[b]} ${n.toLocaleString()}`).join(', ')}.</p><p class="note">By server region (approximate): ${regs.map(([r,n])=>`${r} ${pct(n/S.matches.length)}`).join(', ')}.</p>`:''}
+      ${(()=>{const kk=S.matches.filter(x=>x.k>=0);if(!S.matches.length)return '';const al=S.matches.reduce((a,x)=>a+x.u,0)/S.matches.length/60;
+        return `<p class="note">Average stored game: ${al.toFixed(0)} minutes${kk.length?`, ${(kk.reduce((a,x)=>a+x.k,0)/kk.length).toFixed(0)} total kills, ${pct(kk.filter(x=>x.k>s.line).length/kk.length)} over ${s.line}`:''}.</p>`})()}
+      ${m.checked?`<p class="note">Game type check: of ${m.checked.toLocaleString()} games looked up one by one since version 1.8, ${(m.nonRanked||0).toLocaleString()} were not ranked All Pick and were removed${m.modes&&m.nonRanked?' (lobby/mode codes '+esc(m.modes)+')':''}.</p>`:''}
       ${m.lastSync?`<p class="note">Last update ${new Date(m.lastSync*1000).toLocaleString()}. ${m.calls.toLocaleString()} API calls made from this browser in total.</p>`:''}</div>
     ${rep}
     <h2>Backup</h2>
@@ -785,7 +788,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.7</p>`;
+    <p class="note">App version 1.8</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -863,17 +866,19 @@ async function sync(){
     await DB.set('matches',S.matches);
     const cut=patchCutoff(),cand=S.matches.filter(m=>m.k===-1);
     const r0=Core.rng(nowS());cand.sort((a,b)=>((b.t>=cut)-(a.t>=cut))||(r0()-0.5));
-    const todo=cand.slice(0,nDet),failed=[];let got=0;
+    const todo=cand.slice(0,nDet),failed=[],modes={};let got=0,dropped=0;
     for(let i=0;i<todo.length&&!S.stop;i++){
       setSync(0.5+0.45*i/todo.length,`Fetching kill counts, match ${i+1} of ${todo.length}`);
       const d=await api('/matches/'+todo[i].i,null,true);
       if(d===undefined){skipped++;run++;failed.push(todo[i]);if(run>=8)break;await sleep(delay);continue}
       run=0;const k=matchKills(d);
-      if(k===null)todo[i].k=-2;else{todo[i].k=k;got++}
+      if(d&&((d.lobby_type!==undefined&&d.lobby_type!==7)||(d.game_mode!==undefined&&d.game_mode!==22))){todo[i].x=1;dropped++;modes[d.lobby_type+'/'+d.game_mode]=(modes[d.lobby_type+'/'+d.game_mode]||0)+1}
+      else if(k===null)todo[i].k=-2;else{todo[i].k=k;got++}
       if(i%50===49)await DB.set('matches',S.matches);
       await sleep(delay);
     }
     if(run<8)for(const m of failed)m.k=-2;
+    if(dropped){S.matches=S.matches.filter(m=>!m.x);S.meta.nonRanked=(S.meta.nonRanked||0)+dropped;S.meta.checked=(S.meta.checked||0)+got+dropped;S.meta.modes=JSON.stringify(modes)}else S.meta.checked=(S.meta.checked||0)+got;
     await DB.set('matches',S.matches);
     setSync(0.97,'Training the models');await sleep(50);
     const ok=retrain();S.meta.lastSync=nowS();
