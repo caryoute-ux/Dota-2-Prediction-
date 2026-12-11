@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#17212b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Dota Draft Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
@@ -759,7 +764,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.4</p>`;
+    <p class="note">App version 1.5</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -948,6 +953,7 @@ document.addEventListener('change',ev=>{
     }catch(e){toast('That file is not a Dota Draft Lab backup.')}};f.readAsText(ev.target.files[0])}
 });
 loadAll().then(()=>{if(!S.heroes.length)setTab('data');else render()});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
