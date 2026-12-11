@@ -295,6 +295,67 @@ function nbPmf(max,mu,r){
   for(let k=0;k<max;k++){p*=(k+r)/(k+1)*q;out[k+1]=p}
   return out;
 }
+/* Learner 2: similar past games. Weighted average of stored games sharing heroes with the draft. */
+function knnMu(L,q,b){
+  const mk=L.mk;mk.fill(0);for(const a of q)mk[a]=1;
+  let sw=0,sk=0,n3=0,k3=0,o3=0;
+  for(const row of L.rows){let ov=0;const h=row.h;for(let i=0;i<10;i++)ov+=mk[h[i]];
+    if(ov<2)continue;const w=ov*ov*(row.b===b?1.5:1);sw+=w;sk+=w*row.k;
+    if(ov>=3){n3++;k3+=row.k;if(row.k>L.line)o3++}}
+  return {mu:(sk+40*L.mean)/(sw+40),n3,avg3:n3?k3/n3:null,over3:n3?o3/n3:null};
+}
+/* Learner 3: gradient boosting with one-split trees on hero presence, rank and expected length */
+function trainGB(rows,H,rounds,lr){
+  const N=rows.length,mean=rows.reduce((s,m)=>s+m.k,0)/N,res=rows.map(m=>m.k-mean),stumps=[],LAM=25;
+  const xs=rows.map(m=>m.x).sort((a,b)=>a-b),thrX=[1,2,3,4,5,6,7].map(i=>xs[Math.floor(N*i/8)]);
+  for(let it=0;it<rounds;it++){
+    let S=0;const sh=new Float64Array(H),nh=new Float64Array(H),sb=new Float64Array(NB),nb=new Float64Array(NB),sx=new Float64Array(7),nx=new Float64Array(7);
+    for(let i=0;i<N;i++){const m=rows[i],e=res[i];S+=e;for(const a of m.h){sh[a]+=e;nh[a]++}
+      for(let t=0;t<NB-1;t++)if(m.b>t){sb[t]+=e;nb[t]++}
+      for(let t=0;t<7;t++)if(m.x>thrX[t]){sx[t]+=e;nx[t]++}}
+    let best=null;const tryS=(t,key,s1,n1)=>{if(n1<15||N-n1<15)return;const g=s1*s1/(n1+LAM)+(S-s1)*(S-s1)/(N-n1+LAM);
+      if(!best||g>best.g)best=Object.assign({g,t,v1:s1/(n1+LAM),v0:(S-s1)/(N-n1+LAM)},key)};
+    for(let a=0;a<H;a++)tryS('h',{h:a},sh[a],nh[a]);
+    for(let t=0;t<NB-1;t++)tryS('b',{thr:t},sb[t],nb[t]);
+    for(let t=0;t<7;t++)tryS('x',{thr:thrX[t]},sx[t],nx[t]);
+    if(!best)break;delete best.g;stumps.push(best);
+    for(let i=0;i<N;i++){const m=rows[i];let on;if(best.t==='h'){on=0;for(const a of m.h)if(a===best.h){on=1;break}}else on=best.t==='b'?(m.b>best.thr?1:0):(m.x>best.thr?1:0);
+      res[i]-=lr*(on?best.v1:best.v0)}
+  }
+  return {mean,lr,stumps};
+}
+function gbMu(G,q,b,x){let f=G.mean;const set=new Set(q);
+  for(const st of G.stumps){const on=st.t==='h'?set.has(st.h):st.t==='b'?b>st.thr:x>st.thr;f+=G.lr*(on?st.v1:st.v0)}
+  return Math.max(5,f);
+}
+/* All learners for one draft at one rank; the combined value averages the learners that beat the naive guess on held-out games */
+function labMu(K,D,r,d,b){
+  const pois=killMu(K,D,r,d,b);if(!K.lab)return {mu:pois,pois};
+  const L=K.lab,q=r.concat(d),x=durPred(D,r,d,b)-D.c,kn=knnMu(L,q,b),gb=gbMu(L.gb,q,b,x);
+  let s=0,n=0;if(L.use.pois){s+=pois;n++}if(L.use.knn){s+=kn.mu;n++}if(L.use.gb){s+=gb;n++}
+  return {mu:n?s/n:pois,pois,knn:kn.mu,gb,sim:kn};
+}
+function fitLab(kr,H,D,line){
+  const mk=m=>({h:m.r.concat(m.d),k:m.k,b:m.b,x:durPred(D,m.r,m.d,m.b)-D.c});
+  const cut=Math.floor(kr.length*0.8),tr=kr.slice(0,cut),ho=kr.slice(cut),mtr=tr.reduce((s,m)=>s+m.k,0)/tr.length;
+  const build=set=>{const rows=set.map(mk),mean=rows.reduce((s,m)=>s+m.k,0)/rows.length;
+    return {rows,mean,line,mk:new Uint8Array(H),gb:trainGB(rows,H,140,0.08),use:{pois:true,knn:true,gb:true}}};
+  const Kt=trainKill(tr,H,D,5);Kt.lab=build(tr);
+  const err={base:0,pois:0,knn:0,gb:0},preds=[];
+  for(const m of ho){const p=labMu(Kt,D,m.r,m.d,m.b);preds.push(p);
+    err.base+=Math.abs(m.k-mtr);err.pois+=Math.abs(m.k-p.pois);err.knn+=Math.abs(m.k-p.knn);err.gb+=Math.abs(m.k-p.gb)}
+  for(const k in err)err[k]/=ho.length;
+  let use=null,bestE=Infinity;
+  for(let mask=1;mask<8;mask++){const u={pois:!!(mask&1),knn:!!(mask&2),gb:!!(mask&4)};let e=0;
+    ho.forEach((m,i)=>{const p=preds[i];let sm=0,n=0;if(u.pois){sm+=p.pois;n++}if(u.knn){sm+=p.knn;n++}if(u.gb){sm+=p.gb;n++}e+=Math.abs(m.k-sm/n)});
+    if(e<bestE-1e-9){bestE=e;use=u}}
+  let cm=0,num=0,den=0,br=0,brB=0;const otr=tr.filter(m=>m.k>line).length/tr.length,cmb=[];
+  ho.forEach((m,i)=>{const p=preds[i];let s=0,n=0;if(use.pois){s+=p.pois;n++}if(use.knn){s+=p.knn;n++}if(use.gb){s+=p.gb;n++}const mu=s/n;cmb.push(mu);
+    cm+=Math.abs(m.k-mu);num+=mu*mu;den+=(m.k-mu)*(m.k-mu)-mu});
+  const r=den>0?clamp(num/den,3,500):500;
+  ho.forEach((m,i)=>{const po=1-nbCdf(line,cmb[i],r),y=m.k>line?1:0;br+=(po-y)*(po-y);brB+=(otr-y)*(otr-y)});
+  return {use,r,rep:{holdout:ho.length,base:err.base,pois:err.pois,knn:err.knn,gb:err.gb,comb:cm/ho.length,brier:br/ho.length,baseBrier:brB/ho.length},build};
+}
 /* Poisson law: P(K <= x) and the full table of P(K = k) for a rate lam */
 function poisCdf(x,lam){if(x<0)return 0;let p=Math.exp(-lam),s=p;for(let k=0;k<x;k++){p*=lam/(k+1);s+=p}return Math.min(1,s)}
 function poisPmf(max,lam){const out=new Array(max+1);let p=Math.exp(-lam);out[0]=p;for(let k=0;k<max;k++){p*=lam/(k+1);out[k+1]=p}return out}
@@ -306,14 +367,9 @@ function fitKill(rows,H,D,line){
     const K={k0:Math.log(mean),kh:new Float64Array(H),kb:new Float64Array(NB),beta:0,mean,flat:true};
     K.r=dispersion(kr,()=>mean);rep.flat=true;return {K,rep};
   }
-  const cut=Math.floor(n*0.8),tr=kr.slice(0,cut),ho=kr.slice(cut);
-  const K1=trainKill(tr,H,D,5);K1.r=dispersion(tr,m=>killMu(K1,D,m.r,m.d,m.b));
-  const mtr=tr.reduce((s,m)=>s+m.k,0)/tr.length,otr=tr.filter(m=>m.k>line).length/tr.length;
-  let mae=0,maeB=0,br=0,brB=0;
-  for(const m of ho){const mu=killMu(K1,D,m.r,m.d,m.b),po=1-nbCdf(line,mu,K1.r),y=m.k>line?1:0;
-    mae+=Math.abs(m.k-mu);maeB+=Math.abs(m.k-mtr);br+=(po-y)*(po-y);brB+=(otr-y)*(otr-y)}
-  rep.holdout=ho.length;rep.mae=mae/ho.length;rep.baseMae=maeB/ho.length;rep.brier=br/ho.length;rep.baseBrier=brB/ho.length;
-  const K=trainKill(kr,H,D,9);K.r=dispersion(kr,m=>killMu(K,D,m.r,m.d,m.b));
+  const F=fitLab(kr,H,D,line),K=trainKill(kr,H,D,9);
+  K.lab=F.build(kr);K.lab.use=F.use;K.r=F.r;
+  rep.holdout=F.rep.holdout;rep.mae=F.rep.comb;rep.baseMae=F.rep.base;rep.brier=F.rep.brier;rep.baseBrier=F.rep.baseBrier;rep.lab=F.rep;rep.use=F.use;
   return {K,rep};
 }
 
@@ -395,13 +451,14 @@ function predict(model,R,D,o){
   const out={p,z0,mmr:mp,mmr0:mp0,picks:r.length+d.length,roles:!!stz};
   if(model.kill){
     const K=model.kill,line=o.line,max=170,pmf=new Array(max+1).fill(0);
-    let mu0=0,over=0,under=0;
+    let mu0=0,over=0,under=0,sim=null,simW=0;const parts={pois:0,knn:0,gb:0};
     for(let b=0;b<NB;b++)if(wb[b]>0){
-      const m0=killMu(K,model.dur,r,d,b),m=m0*(fb?fb.m:1);mu0+=wb[b]*m0;
+      const lm=labMu(K,model.dur,r,d,b),m0=lm.mu,m=m0*(fb?fb.m:1);mu0+=wb[b]*m0;
+      parts.pois+=wb[b]*lm.pois;if(lm.knn!==undefined){parts.knn+=wb[b]*lm.knn;parts.gb+=wb[b]*lm.gb;if(!sim||wb[b]>simW){sim=lm.sim;simW=wb[b]}}
       over+=wb[b]*(1-nbCdf(line,m,K.r));under+=wb[b]*nbCdf(line-1,m,K.r);
       const pm=nbPmf(max,m,K.r);for(let k=0;k<=max;k++)pmf[k]+=wb[b]*pm[k];
     }
-    out.mu0=mu0;out.mu=mu0*(fb?fb.m:1);out.over=over;out.under=under;out.push=Math.max(0,1-over-under);out.pmf=pmf;out.flat=!!K.flat;
+    out.mu0=mu0;out.mu=mu0*(fb?fb.m:1);out.over=over;out.under=under;out.push=Math.max(0,1-over-under);out.pmf=pmf;out.flat=!!K.flat;out.parts=parts;out.sim=sim;out.lab=!!K.lab;
     let dl=0;for(let b=0;b<NB;b++)dl+=wb[b]*durPred(model.dur,r,d,b);out.minutes=Math.exp(dl);
   }
   return out;
@@ -449,7 +506,7 @@ function insights(heroes,matches,model,o){
   return {games,kg,meanK,overRate,heroes:hs,pairs};
 }
 
-return {BANDS,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,poisCdf,poisPmf,sig,lgt,rng};
+return {BANDS,NB,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,poisCdf,poisPmf,sig,lgt,rng};
 })();
 if(typeof module!=='undefined')module.exports=Core;
 </script>
@@ -501,7 +558,9 @@ async function loadAll(){
     upgradeData(S.matches,S.log,S.heroes);S.model=null;S.meta.dv=2;
     DB.set('matches',S.matches);DB.set('heroes',S.heroes);DB.set('model',null);saveLog();saveMeta();
   }
+  for(const e of S.log)if(e.mmr&&e.mmr.length===NB){let t=0;for(let b=1;b<NB;b++)if(e.mmr[b]>e.mmr[t])t=b;e.band=t}
   S.fb=Core.fitFeedback(S.log);
+  if(S.model&&S.model.kill&&!S.model.kill.flat&&!S.model.kill.lab)S.model=null;
   if(!S.model&&S.matches.length>=300){try{retrain()}catch(e){}}
 }
 function setHeroes(h){S.heroes=h.slice().sort((a,b)=>a.name.localeCompare(b.name));S.hmap={};for(const x of S.heroes)S.hmap[x.id]=x}
@@ -616,37 +675,52 @@ function renderLive(){
 function renderKills(){
   const el=$('#t-kills');
   if(!S.heroes.length){el.innerHTML=noModelHTML();return}
-  const taken=new Set(ids(S.boards.R).concat(ids(S.boards.D))),line=S.set.line;
-  const boards=`<div class="boards">${boardHTML('R','Radiant',S.live.team==='R'?S.live.slot:-1)}${boardHTML('D','Dire',S.live.team==='D'?S.live.slot:-1)}</div>`;
-  const picker=pickerHTML(S.live.team,S.live.slot,taken,null);
-  if(!S.model||!S.model.kill){el.innerHTML=boards+`<div class="empty"><b>No kill model yet.</b> Fetch kill counts in the Data tab. At least 40 matches with kill counts are needed.</div>`+picker;return}
-  const pr=predictLive(),lam=pr.mu,K=S.model.kill,rep=S.model.report.kill;
-  const over=1-Core.poisCdf(line,lam),under=Core.poisCdf(line-1,lam);
+  const line=S.set.line,nR=ids(S.boards.R),nD=ids(S.boards.D),names=a=>a.length?a.map(h=>esc(S.hmap[h].name)).join(', '):'no picks yet';
+  const match=`<div class="card"><h3>Match from the Live tab</h3>
+    <div class="teams" style="font-size:14px"><b style="color:var(--radiant)">Radiant</b> ${names(nR)}<br><b style="color:var(--dire)">Dire</b> ${names(nD)}</div>
+    ${nR.length+nD.length<10?`<p class="note">${nR.length+nD.length} of 10 heroes picked. Missing heroes are treated as average ones.</p>`:''}
+    <button class="btn ghost" data-act="goto-live">${nR.length+nD.length<10?'Finish the draft in the Live tab':'Change the draft in the Live tab'}</button></div>`;
+  if(!S.model||!S.model.kill){el.innerHTML=match+`<div class="empty"><b>No kill model yet.</b> Fetch kill counts in the Data tab. At least 40 matches with kill counts are needed.</div>`;return}
+  const pr=predictLive(),K=S.model.kill,rep=S.model.report.kill,lam=pr.mu;
+  if(!pr.lab){el.innerHTML=match+`<div class="empty"><b>The lab needs 250 matches with kill counts.</b> You have ${rep.n}. Until then the estimate is the average game: ${lam.toFixed(0)} kills.</div>`;return}
+  const L=rep.lab,U=rep.use,fbm=S.fb?S.fb.m:1;
+  const row=(name,val,miss,used)=>`<tr><td class="name">${name}</td><td>${val.toFixed(1)}</td><td>${miss.toFixed(1)}</td><td>${used===null?'':used?'<span class="pos">yes</span>':'no'}</td></tr>`;
   const lines=[line-20,line-10,line-5,line,line+5,line+10,line+20].filter(x=>x>0);
   const I=Core.insights(S.heroes,S.matches,S.model,{group:'all',line,since:0}),st={};for(const h of I.heroes)st[h.id]=h;
-  const heroRow=(id,team)=>{const h=st[id],e=K.flat?null:Math.exp(K.kh[S.model.ix[id]])-1;
-    return `<tr><td class="name">${esc(S.hmap[id].name)}</td><td>${team}</td><td class="${e===null?'':e>=0?'gold':''}">${e===null?'n/a':(e>=0?'+':'')+pct(e,1)}</td><td>${h&&h.avgK?h.avgK.toFixed(1):'n/a'}</td><td>${h?h.kg:0}</td></tr>`};
-  const picked=ids(S.boards.R).map(id=>heroRow(id,'Radiant')).concat(ids(S.boards.D).map(id=>heroRow(id,'Dire'))).join('');
-  el.innerHTML=boards+(taken.size<10?picker:'')+`
+  const heroRow=(id,team)=>{const h=st[id],e=Math.exp(K.kh[S.model.ix[id]])-1;
+    return `<tr><td class="name">${esc(S.hmap[id].name)}</td><td>${team}</td><td class="${e>=0?'gold':''}">${(e>=0?'+':'')+pct(e,1)}</td><td>${h&&h.avgK?h.avgK.toFixed(1):'n/a'}</td><td>${h?h.kg:0}</td></tr>`};
+  const picked=nR.map(id=>heroRow(id,'Radiant')).concat(nD.map(id=>heroRow(id,'Dire'))).join('');
+  const gain=L.base-L.comb;
+  el.innerHTML=match+`
     <div class="card">
-      <h3>Kill estimate by the Poisson law${pr.picks<10?` <span style="color:var(--muted);font-weight:500">with ${pr.picks} of 10 picks</span>`:''}</h3>
+      <h3>Combined kill estimate</h3>
       <div class="kills"><div><b>${lam.toFixed(1)}</b><span>expected total kills</span></div>
-        <div class="over"><b>${pct(over)}</b><span>over ${line}</span></div>
-        <div><b>${pct(under)}</b><span>under ${line}</span></div></div>
-      ${distSVG(Core.poisPmf(170,lam),line)}
-      <p class="note">Exactly ${line} kills: ${pct(Math.max(0,1-over-under),1)}. Most likely range: ${Math.round(lam-1.28*Math.sqrt(lam))} to ${Math.round(lam+1.28*Math.sqrt(lam))} kills (8 games in 10 under the Poisson law).</p>
+        <div class="over"><b>${pct(pr.over)}</b><span>over ${line}</span></div>
+        <div><b>${pct(pr.under)}</b><span>under ${line}</span></div></div>
+      ${distSVG(pr.pmf,line)}
+      <p class="note">Exactly ${line} kills: ${pct(pr.push,1)}. The spread is learned from how far real games landed from their forecasts.${S.fb?` Includes the ×${fbm.toFixed(2)} correction from your own results.`:''}</p>
     </div>
+    <div class="card"><h3>The learners behind it</h3>
+      <table><tr><th>Learner</th><th>This match</th><th>Avg miss on unseen games</th><th>Used</th></tr>
+      ${row('Average game (naive)',K.lab.mean,L.base,null)}
+      ${row('Poisson regression',pr.parts.pois,L.pois,U.pois)}
+      ${row('Similar past games',pr.parts.knn,L.knn,U.knn)}
+      ${row('Gradient boosting',pr.parts.gb,L.gb,U.gb)}
+      ${row('Combined',pr.mu0,L.comb,null)}</table>
+      <p class="note">Each learner was trained on ${(rep.n-L.holdout).toLocaleString()} games and tested on ${L.holdout.toLocaleString()} newer ones it had not seen. The combined estimate averages whichever set of learners missed least on those unseen games.</p>
+      <p class="note">${gain>0.05?`The combined estimate misses by ${gain.toFixed(1)} fewer kills than the naive guess.`:'The combined estimate is no better than the naive guess on unseen games.'} The picks explain only a small part of a game's kill count, so treat this as a slight tilt, not a call.</p>
+    </div>
+    ${pr.sim?`<div class="card"><h3>Similar past games</h3>
+      ${pr.sim.n3?`<div class="kills"><div><b>${pr.sim.n3}</b><span>games sharing 3+ heroes</span></div><div><b>${pr.sim.avg3.toFixed(1)}</b><span>their average kills</span></div><div class="over"><b>${pct(pr.sim.over3)}</b><span>went over ${line}</span></div></div>`
+        :`<p class="note" style="margin-top:0">No stored game with kill counts shares 3 or more heroes with this draft yet.</p>`}</div>`:''}
     <div class="card"><h3>Chance of going over other lines</h3>
-      <table><tr><th>Line</th><th>Poisson law</th><th>With real game swings</th></tr>
-      ${lines.map(L=>`<tr><td class="name">Over ${L}</td><td>${pct(1-Core.poisCdf(L,lam))}</td><td>${pct(1-Core.nbCdf(L,lam,K.r))}</td></tr>`).join('')}</table>
-      <p class="note">Real games swing more than the Poisson law allows, because of stomps and very long games. The right column widens the spread to match your stored games. When the two columns disagree, the right one is the safer read.</p>
+      <table><tr><th>Line</th><th>Learned spread</th><th>Poisson law</th></tr>
+      ${lines.map(x=>`<tr><td class="name">Over ${x}</td><td>${pct(1-Core.nbCdf(x,lam,K.r))}</td><td>${pct(1-Core.poisCdf(x,lam))}</td></tr>`).join('')}</table>
+      <p class="note">The Poisson law assumes games vary less than they really do, so it is too sure of itself away from the expected total. The learned spread is the one to trust.</p>
     </div>
     ${picked?`<div class="card"><h3>What each hero does to the kill count</h3>
       <table><tr><th>Hero</th><th>Team</th><th>Effect on kills</th><th>Avg total in its games</th><th>Games</th></tr>${picked}</table>
-      <p class="note">"Effect on kills" is how much the hero raises or lowers the expected total, after accounting for the other nine heroes.</p></div>`:''}
-    <p class="note">How it is calculated: ${rep.n.toLocaleString()} stored games with kill counts set a kill rate for every hero (Poisson regression), adjusted for the rank estimate and the expected game length, here about ${pr.minutes.toFixed(0)} minutes. The ten rates combine into one expected total, and the Poisson law turns that into the chance of each outcome.${K.flat?' There are too few games with kill counts for hero rates yet, so this is the average game.':''}</p>
-    ${taken.size<10?'':picker}
-    <button class="btn ghost" data-act="reset-live">Clear both drafts</button>`;
+      <p class="note">"Effect on kills" comes from the Poisson regression: how much the hero raises or lowers the expected total after accounting for the other nine.</p></div>`:''}`;
 }
 function renderInsights(){
   const el=$('#t-insights');
@@ -744,7 +818,7 @@ function renderData(){
     rep=`<h2>Model check</h2><div class="card"><table>
       <tr><th>Model</th><th>Result on held-out matches</th><th>Naive guess</th></tr>
       <tr><td>Winner</td><td>${pct(r.win.acc,1)} right, log loss ${r.win.loss.toFixed(4)}</td><td>${pct(r.win.baseAcc,1)}, ${r.win.baseLoss.toFixed(4)}</td></tr>
-      <tr><td>Total kills</td><td>${r.kill.mae?`off by ${r.kill.mae.toFixed(1)} on average`:(r.kill.n>=40?'average game only':'not enough data')}</td><td>${r.kill.baseMae?r.kill.baseMae.toFixed(1):''}</td></tr>
+      <tr><td>Total kills (combined learners)</td><td>${r.kill.mae?`off by ${r.kill.mae.toFixed(1)} on average`:(r.kill.n>=40?'average game only':'not enough data')}</td><td>${r.kill.baseMae?r.kill.baseMae.toFixed(1):''}</td></tr>
       <tr><td>Over ${s.line}</td><td>${r.kill.brier!==undefined?'Brier '+r.kill.brier.toFixed(4):''}</td><td>${r.kill.baseBrier!==undefined?r.kill.baseBrier.toFixed(4):''}</td></tr>
       <tr><td>Bracket</td><td>${pct(r.mmr.acc)} exact, ${pct(r.mmr.near)} within one medal</td><td>${pct(r.mmr.base)}</td></tr></table>
       <p class="note">Trained on ${r.win.n.toLocaleString()} matches, ${r.kill.n.toLocaleString()} with kill counts${r.kill.overRate!==undefined?`; ${pct(r.kill.overRate,1)} of those went over ${s.line}`:''}. ${r.win.pairs?'Duo and matchup effects are in use.':'Duo and matchup effects did not help on held-out matches, so only hero effects are in use.'} The naive guess always picks the more common outcome.</p></div>`;
@@ -788,7 +862,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.8</p>`;
+    <p class="note">App version 1.9</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -950,6 +1024,7 @@ document.addEventListener('click',ev=>{
   else if(a==='grp'){S.ins.group=t.dataset.group==='all'?'all':+t.dataset.group;render()}
   else if(a==='sync')sync();
   else if(a==='goto-data')setTab('data');
+  else if(a==='goto-live')setTab('live');
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
   else if(a==='export'){const blob=new Blob([JSON.stringify({v:2,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
