@@ -130,14 +130,14 @@ progress{width:100%;height:10px;accent-color:var(--gold)}
 <header class="top"><h1>Dota Draft Lab</h1><p id="hdr">No data yet</p></header>
 <main>
   <section class="tab on" id="t-live"></section>
-  <section class="tab" id="t-draft"></section>
+  <section class="tab" id="t-kills"></section>
   <section class="tab" id="t-insights"></section>
   <section class="tab" id="t-log"></section>
   <section class="tab" id="t-data"></section>
 </main>
 <nav class="tabs" id="nav">
   <button data-tab="live" class="on">Live</button>
-  <button data-tab="draft">Draft</button>
+  <button data-tab="kills">Kills</button>
   <button data-tab="insights">Insights</button>
   <button data-tab="log">Results</button>
   <button data-tab="data">Data</button>
@@ -294,6 +294,9 @@ function nbPmf(max,mu,r){
   for(let k=0;k<max;k++){p*=(k+r)/(k+1)*q;out[k+1]=p}
   return out;
 }
+/* Poisson law: P(K <= x) and the full table of P(K = k) for a rate lam */
+function poisCdf(x,lam){if(x<0)return 0;let p=Math.exp(-lam),s=p;for(let k=0;k<x;k++){p*=lam/(k+1);s+=p}return Math.min(1,s)}
+function poisPmf(max,lam){const out=new Array(max+1);let p=Math.exp(-lam);out[0]=p;for(let k=0;k<max;k++){p*=lam/(k+1);out[k+1]=p}return out}
 function fitKill(rows,H,D,line){
   const kr=rows.filter(m=>m.k>=0),n=kr.length,rep={n};
   if(n<40)return {K:null,rep};
@@ -444,7 +447,7 @@ function insights(heroes,matches,model,o){
   return {games,kg,meanK,overRate,heroes:hs,pairs};
 }
 
-return {BANDS,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,sig,lgt,rng};
+return {BANDS,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,poisCdf,poisPmf,sig,lgt,rng};
 })();
 if(typeof module!=='undefined')module.exports=Core;
 </script>
@@ -583,9 +586,6 @@ function predictionHTML(pr){
 function noModelHTML(){
   return `<div class="empty"><b>No model yet.</b> Open the Data tab, paste your OpenDota key and collect matches. Predictions appear here once at least 300 matches are stored.</div>`;
 }
-function bandChips(){
-  return `<div class="chips" role="group" aria-label="Match bracket">${['auto',0,1,2,3,4].map(b=>`<button data-act="band" data-band="${b}" class="${S.band===b?'on':''}">${b==='auto'?'Bracket from draft':Core.BANDS[b]}</button>`).join('')}</div>`;
-}
 
 /* ---------- tabs ---------- */
 function renderLive(){
@@ -593,39 +593,47 @@ function renderLive(){
   if(!S.heroes.length){el.innerHTML=noModelHTML();return}
   const taken=new Set(ids(S.boards.R).concat(ids(S.boards.D)));
   const pr=predictLive();
-  el.innerHTML=`<div class="boards">${boardHTML('R','Radiant',S.live.team==='R'?S.live.slot:-1)}${boardHTML('D','Dire',S.live.team==='D'?S.live.slot:-1)}</div>
+  const age=S.meta.lastSync?(nowS()-S.meta.lastSync)/86400:0;
+  el.innerHTML=`${age>=1?`<div class="card"><p style="margin:0">Matches were last collected ${Math.floor(age)} ${Math.floor(age)===1?'day':'days'} ago. New games are only added when you run an update.</p><button class="btn ghost" data-act="goto-data">Open the Data tab to update</button></div>`:''}<div class="boards">${boardHTML('R','Radiant',S.live.team==='R'?S.live.slot:-1)}${boardHTML('D','Dire',S.live.team==='D'?S.live.slot:-1)}</div>
     ${taken.size<10?pickerHTML(S.live.team,S.live.slot,taken,null):''}
     ${pr?predictionHTML(pr):noModelHTML()}
     ${taken.size<10?'':pickerHTML(S.live.team,S.live.slot,taken,null)}
     <button class="btn ghost" data-act="reset-live">Clear both drafts</button>`;
 }
-function draftDeltas(slot){
-  if(!S.model)return null;
-  const team=S.boards.T.slice();team[slot]=null;const o=popts(S.band);
-  const base=Core.predict(S.model,team,[],o).p,out={};
-  for(const h of S.heroes){if(team.includes(h.id))continue;const t=team.slice();t[slot]=h.id;out[h.id]=Core.predict(S.model,t,[],o).p-base}
-  return out;
-}
-function renderDraft(){
-  const el=$('#t-draft');
+function renderKills(){
+  const el=$('#t-kills');
   if(!S.heroes.length){el.innerHTML=noModelHTML();return}
-  const team=ids(S.boards.T),taken=new Set(team);
-  let an='';
-  if(S.model&&team.length){
-    const o=popts(S.band),pr=Core.predict(S.model,S.boards.T,[],o);
-    const base=Core.predict(S.model,[],[],o);
-    const tempo=pr.mu!==undefined?(pr.mu/base.mu-1):null;
-    an=`<div class="card"><h3>This lineup against an average enemy draft</h3>
-      <div class="kills"><div><b>${pct(pr.p,1)}</b><span>win chance</span></div>
-      <div class="over"><b>${tempo===null?'n/a':(tempo>=0?'+':'')+pct(tempo)}</b><span>kill pace vs average</span></div>
-      <div><b>${pr.over!==undefined?pct(pr.over):'n/a'}</b><span>over ${S.set.line}</span></div></div>
-      <h3 style="margin-top:12px">Bracket where this lineup shows up most</h3>${mmrHTML(pr.mmr)}
-      <div class="row"><button class="btn ghost" data-act="send" data-team="R">Use as Radiant</button><button class="btn ghost" data-act="send" data-team="D">Use as Dire</button></div></div>`;
-  }else if(!S.model)an=noModelHTML();
-  else an=`<p class="note">Choose a lane, then a hero. Each hero shows how many points it adds to the lineup's win chance.</p>`;
-  el.innerHTML=`${bandChips()}<div class="boards single">${boardHTML('T','Your lineup',S.draft.slot)}</div>${an}
-    ${pickerHTML('T',S.draft.slot,taken,draftDeltas(S.draft.slot))}
-    <button class="btn ghost" data-act="reset-draft">Clear lineup</button>`;
+  const taken=new Set(ids(S.boards.R).concat(ids(S.boards.D))),line=S.set.line;
+  const boards=`<div class="boards">${boardHTML('R','Radiant',S.live.team==='R'?S.live.slot:-1)}${boardHTML('D','Dire',S.live.team==='D'?S.live.slot:-1)}</div>`;
+  const picker=pickerHTML(S.live.team,S.live.slot,taken,null);
+  if(!S.model||!S.model.kill){el.innerHTML=boards+`<div class="empty"><b>No kill model yet.</b> Fetch kill counts in the Data tab. At least 40 matches with kill counts are needed.</div>`+picker;return}
+  const pr=predictLive(),lam=pr.mu,K=S.model.kill,rep=S.model.report.kill;
+  const over=1-Core.poisCdf(line,lam),under=Core.poisCdf(line-1,lam);
+  const lines=[line-20,line-10,line-5,line,line+5,line+10,line+20].filter(x=>x>0);
+  const I=Core.insights(S.heroes,S.matches,S.model,{group:'all',line,since:0}),st={};for(const h of I.heroes)st[h.id]=h;
+  const heroRow=(id,team)=>{const h=st[id],e=K.flat?null:Math.exp(K.kh[S.model.ix[id]])-1;
+    return `<tr><td class="name">${esc(S.hmap[id].name)}</td><td>${team}</td><td class="${e===null?'':e>=0?'gold':''}">${e===null?'n/a':(e>=0?'+':'')+pct(e,1)}</td><td>${h&&h.avgK?h.avgK.toFixed(1):'n/a'}</td><td>${h?h.kg:0}</td></tr>`};
+  const picked=ids(S.boards.R).map(id=>heroRow(id,'Radiant')).concat(ids(S.boards.D).map(id=>heroRow(id,'Dire'))).join('');
+  el.innerHTML=boards+(taken.size<10?picker:'')+`
+    <div class="card">
+      <h3>Kill estimate by the Poisson law${pr.picks<10?` <span style="color:var(--muted);font-weight:500">with ${pr.picks} of 10 picks</span>`:''}</h3>
+      <div class="kills"><div><b>${lam.toFixed(1)}</b><span>expected total kills</span></div>
+        <div class="over"><b>${pct(over)}</b><span>over ${line}</span></div>
+        <div><b>${pct(under)}</b><span>under ${line}</span></div></div>
+      ${distSVG(Core.poisPmf(170,lam),line)}
+      <p class="note">Exactly ${line} kills: ${pct(Math.max(0,1-over-under),1)}. Most likely range: ${Math.round(lam-1.28*Math.sqrt(lam))} to ${Math.round(lam+1.28*Math.sqrt(lam))} kills (8 games in 10 under the Poisson law).</p>
+    </div>
+    <div class="card"><h3>Chance of going over other lines</h3>
+      <table><tr><th>Line</th><th>Poisson law</th><th>With real game swings</th></tr>
+      ${lines.map(L=>`<tr><td class="name">Over ${L}</td><td>${pct(1-Core.poisCdf(L,lam))}</td><td>${pct(1-Core.nbCdf(L,lam,K.r))}</td></tr>`).join('')}</table>
+      <p class="note">Real games swing more than the Poisson law allows, because of stomps and very long games. The right column widens the spread to match your stored games. When the two columns disagree, the right one is the safer read.</p>
+    </div>
+    ${picked?`<div class="card"><h3>What each hero does to the kill count</h3>
+      <table><tr><th>Hero</th><th>Team</th><th>Effect on kills</th><th>Avg total in its games</th><th>Games</th></tr>${picked}</table>
+      <p class="note">"Effect on kills" is how much the hero raises or lowers the expected total, after accounting for the other nine heroes.</p></div>`:''}
+    <p class="note">How it is calculated: ${rep.n.toLocaleString()} stored games with kill counts set a kill rate for every hero (Poisson regression), adjusted for the rank estimate and the expected game length, here about ${pr.minutes.toFixed(0)} minutes. The ten rates combine into one expected total, and the Poisson law turns that into the chance of each outcome.${K.flat?' There are too few games with kill counts for hero rates yet, so this is the average game.':''}</p>
+    ${taken.size<10?'':picker}
+    <button class="btn ghost" data-act="reset-live">Clear both drafts</button>`;
 }
 function renderInsights(){
   const el=$('#t-insights');
@@ -684,7 +692,7 @@ function renderLog(){
       <div><b>${st.mae===null?'n/a':st.mae.toFixed(1)}</b><span>average kill miss</span></div></div>
       <p class="note">Brier score ${st.brier.toFixed(3)} and log loss ${st.ll.toFixed(3)}. A coin flip scores 0.250 and 0.693, lower is better.</p>
       ${st.rn?`<p class="note">Rank from the picks: exact in ${st.rex} of ${st.rn} games, within one medal in ${st.rnear}.</p>`:''}
-      <p class="note">${fb?`Learning from your ${fb.n} verified results: win confidence scaled by ${fb.a.toFixed(2)}, shifted ${fb.b>=0?'+':''}${fb.b.toFixed(2)} toward Radiant, kill forecasts multiplied by ${fb.m.toFixed(2)}${fb.mb?`, rank odds shifted toward the ranks your ${fb.nb} ranked results showed`:''}.`:`Corrections from your results switch on at 10 verified games and update every 10, so one upset cannot swing the model.`} Verified games also join the training data at triple weight on the next retrain.</p></div>`;
+      <p class="note">${fb?`Learning from your ${fb.n} verified results: win confidence scaled by ${fb.a.toFixed(2)}, shifted ${fb.b>=0?'+':''}${fb.b.toFixed(2)} toward Radiant, kill forecasts multiplied by ${fb.m.toFixed(2)}${fb.mb?`, rank odds shifted toward the ranks your ${fb.nb} ranked results showed`:''}.`:`Corrections from your results switch on at 10 verified games and update every 10, so one upset cannot swing the model.`} Verified games also join the training data at triple weight; the models retrain by themselves after every 10th result and on every data update.</p></div>`;
   }
   const items=S.log.slice().reverse().map(e=>{
     const d=new Date(e.ts*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -764,7 +772,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.5</p>`;
+    <p class="note">App version 1.6</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -772,7 +780,7 @@ function renderHeader(){
 function render(){
   renderHeader();
   document.querySelectorAll('section.tab').forEach(x=>{if(x.id!=='t-'+S.tab)x.innerHTML=''});
-  ({live:renderLive,draft:renderDraft,insights:renderInsights,log:renderLog,data:renderData})[S.tab]();
+  ({live:renderLive,kills:renderKills,insights:renderInsights,log:renderLog,data:renderData})[S.tab]();
 }
 function setTab(t){S.tab=t;S.q='';document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+t));
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));render();window.scrollTo(0,0)}
@@ -891,7 +899,7 @@ async function fetchResult(e){
 }
 function afterResult(){
   const before=S.fb?S.fb.n:0;S.fb=Core.fitFeedback(S.log);saveLog();
-  if(S.fb&&S.fb.n!==before)toast(`Corrections updated from ${S.fb.n} verified results.`);else toast('Result saved.');
+  if(S.fb&&S.fb.n!==before){toast(`Corrections updated from ${S.fb.n} verified results. Retraining with your games.`);setTimeout(()=>{try{retrain()}catch(e){}render()},60)}else toast('Result saved.');
   render();
 }
 document.addEventListener('click',ev=>{
@@ -902,15 +910,9 @@ document.addEventListener('click',ev=>{
     if(t.dataset.team==='T')S.draft.slot=+t.dataset.slot;else S.live={team:t.dataset.team,slot:+t.dataset.slot};render()}
   else if(a==='slot'){if(t.dataset.team==='T')S.draft.slot=+t.dataset.slot;else S.live={team:t.dataset.team,slot:+t.dataset.slot};S.q='';render()}
   else if(a==='pick'){const id=+t.dataset.hero;S.q='';
-    if(S.tab==='draft'){S.boards.T[S.draft.slot]=id;S.draft.slot=advance('draft','T',S.draft.slot).slot}
-    else{S.boards[S.live.team][S.live.slot]=id;S.live=advance('live',S.live.team,S.live.slot)}
+    S.boards[S.live.team][S.live.slot]=id;S.live=advance('live',S.live.team,S.live.slot);
     render()}
-  else if(a==='band'){S.band=t.dataset.band==='auto'?'auto':+t.dataset.band;render()}
   else if(a==='reset-live'){S.boards.R.fill(null);S.boards.D.fill(null);S.live={team:'R',slot:0};render()}
-  else if(a==='reset-draft'){S.boards.T.fill(null);S.draft.slot=0;render()}
-  else if(a==='send'){const other=t.dataset.team==='R'?'D':'R',mine=new Set(ids(S.boards.T));
-    S.boards[t.dataset.team]=S.boards.T.slice();S.boards[other]=S.boards[other].map(h=>mine.has(h)?null:h);
-    const j=S.boards[other].indexOf(null);S.live={team:other,slot:j<0?0:j};setTab('live')}
   else if(a==='save'){const pr=predictLive();if(!pr||pr.picks<10)return;
     let band=0;for(let b=1;b<5;b++)if(pr.mmr[b]>pr.mmr[band])band=b;
     S.log.push({id:Date.now(),ts:nowS(),r:S.boards.R.slice(),d:S.boards.D.slice(),band,bandMode:'auto',p:pr.p,z0:pr.z0,
@@ -929,6 +931,7 @@ document.addEventListener('click',ev=>{
   else if(a==='ins'){S.ins.view=t.dataset.view;render()}
   else if(a==='grp'){S.ins.group=t.dataset.group==='all'?'all':+t.dataset.group;render()}
   else if(a==='sync')sync();
+  else if(a==='goto-data')setTab('data');
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
   else if(a==='export'){const blob=new Blob([JSON.stringify({v:1,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
