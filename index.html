@@ -344,15 +344,45 @@ function train(heroes,matches,o){
     report:{win:win.rep,kill:kill.rep,mmr:mmr.rep,trainedAt:o.now,patchTs:o.patchTs||0}};
 }
 
-/* R, D: hero ids (missing picks left out). o.band: 'auto' or 0..4. o.fb: feedback from logged results. */
+/* STRATZ role data: rows of [heroId, band 0..4, position 1..5, matches, wins] */
+function indexStz(rows){
+  const pos=new Map(),all=new Map(),tot=[0,1,2,3,4].map(()=>[0,0,0,0,0,0]),share=new Map();
+  for(const [h,b,p,m,w] of rows){
+    if(!(b>=0&&b<5&&p>=1&&p<=5))continue;
+    pos.set(h+'|'+b+'|'+p,[m,w]);const k=h+'|'+b,a=all.get(k)||[0,0];a[0]+=m;a[1]+=w;all.set(k,a);tot[b][p]+=m;
+    const sh=share.get(h)||[0,0,0,0,0,0];sh[p]+=m;sh[0]+=m;share.set(h,sh);
+  }
+  return {pos,all,tot,share,n:pos.size};
+}
+/* How much better or worse a hero does in this position than across all its positions (log-odds, shrunk) */
+function roleDelta(stz,h,p,b){
+  const a=stz.all.get(h+'|'+b);if(!a||a[0]<50)return 0;
+  const e=stz.pos.get(h+'|'+b+'|'+p)||[0,0],wa=(a[1]+50)/(a[0]+100),wp=(e[1]+200*wa)/(e[0]+200);
+  return clamp(lgt(wp)-lgt(wa),-0.4,0.4);
+}
+/* R, D: five slots each (position 1..5), hero id or null. o.band: 'auto' or 0..4. o.fb: feedback. o.stz: indexed role data. */
 function predict(model,R,D,o){
-  const r=R.map(h=>model.ix[h]).filter(x=>x!==undefined),d=D.map(h=>model.ix[h]).filter(x=>x!==undefined);
-  const H=model.H,mp=mmrProbs(model.mmr,r,d);
+  const sl=x=>x.map((h,i)=>[h,i+1]).filter(e=>e[0]!==null&&e[0]!==undefined&&model.ix[e[0]]!==undefined);
+  const rs=sl(R),ds=sl(D),r=rs.map(e=>model.ix[e[0]]),d=ds.map(e=>model.ix[e[0]]),H=model.H;
+  const stz=o.stz&&o.stz.n?o.stz:null,fb=o.fb;
+  let mp0;
+  if(stz){
+    const M=model.mmr,sc=M.lprior.slice();
+    for(let b=0;b<5;b++)for(const [h,p] of rs.concat(ds)){const e=stz.pos.get(h+'|'+b+'|'+p);
+      sc[b]+=M.T*(stz.tot[b][p]>0?Math.log(((e?e[0]:0)+1)/(stz.tot[b][p]+H)):M.lp[b][model.ix[h]])}
+    const mx=Math.max(...sc);let t=0;mp0=sc.map(x=>{const e=Math.exp(x-mx);t+=e;return e}).map(x=>x/t);
+  }else mp0=mmrProbs(model.mmr,r,d);
+  let mp=mp0;
+  if(fb&&fb.mb){let t=0;mp=mp0.map((x,b)=>{const v=x*Math.exp(fb.mb[b]);t+=v;return v}).map(x=>x/t)}
   const wb=o.band==='auto'?mp:[0,1,2,3,4].map(b=>b===o.band?1:0);
-  let p0=0;for(let b=0;b<5;b++)if(wb[b]>0)p0+=wb[b]*sig(model.cal.a*winZ(model.win,r,d,GROUP[b],H)+model.cal.b);
+  let p0=0;
+  for(let b=0;b<5;b++)if(wb[b]>0){
+    let rz=0;if(stz){for(const [h,p] of rs)rz+=roleDelta(stz,h,p,b);for(const [h,p] of ds)rz-=roleDelta(stz,h,p,b)}
+    p0+=wb[b]*sig(model.cal.a*winZ(model.win,r,d,GROUP[b],H)+model.cal.b+rz);
+  }
   p0=clamp(p0,0.001,0.999);
-  const z0=lgt(p0),fb=o.fb,p=fb?sig(fb.a*z0+fb.b):p0;
-  const out={p,z0,mmr:mp,picks:r.length+d.length};
+  const z0=lgt(p0),p=fb?sig(fb.a*z0+fb.b):p0;
+  const out={p,z0,mmr:mp,mmr0:mp0,picks:r.length+d.length,roles:!!stz};
   if(model.kill){
     const K=model.kill,line=o.line,max=170,pmf=new Array(max+1).fill(0);
     let mu0=0,over=0,under=0;
@@ -367,14 +397,20 @@ function predict(model,R,D,o){
   return out;
 }
 
-/* entries: verified log items with z0, y (radiant won), mu0, kills */
+/* entries: verified log items with z0, y (radiant won), mu0, kills, and the rank shown after the game */
 function fitFeedback(entries){
   const v=entries.filter(e=>e.result),n=Math.floor(v.length/10)*10;
   if(n<10)return null;
   const use=v.slice(0,n),cal=platt(use.map(e=>e.z0),use.map(e=>e.result.win==='R'?1:0),null,15);
   const kk=use.filter(e=>e.mu0>0&&e.result.kills>=0);let m=1;
   if(kk.length){const sm=kk.reduce((s,e)=>s+e.mu0,0),sk=kk.reduce((s,e)=>s+e.result.kills,0),kap=10*sm/kk.length;m=clamp((sk+kap)/(sm+kap),0.7,1.4)}
-  return {a:cal.a,b:cal.b,m,n};
+  const kb=use.filter(e=>e.result.band>=0&&e.result.band<=4);let mb=null;
+  if(kb.length>=10){
+    const c=[0,0,0,0,0],q=[0,0,0,0,0];
+    for(const e of kb){c[e.result.band]++;const pr=e.mmr0||e.mmr;for(let b=0;b<5;b++)q[b]+=pr[b]/kb.length}
+    mb=q.map((qb,b)=>{qb=Math.max(qb,1e-3);return Math.log((c[b]+20*qb)/(kb.length+20))-Math.log(qb)});
+  }
+  return {a:cal.a,b:cal.b,m,mb,n,nb:kb.length};
 }
 
 function insights(heroes,matches,model,o){
@@ -403,7 +439,7 @@ function insights(heroes,matches,model,o){
   return {games,kg,meanK,overRate,heroes:hs,pairs};
 }
 
-return {BANDS,MMR,GROUP,train,predict,fitFeedback,insights,nbCdf,nbPmf,sig,lgt,rng};
+return {BANDS,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,sig,lgt,rng};
 })();
 if(typeof module!=='undefined')module.exports=Core;
 </script>
@@ -415,6 +451,7 @@ const ROLES=['Carry','Midlane','Offlane','Soft Support','Hard Support'];
 const POS={"Anti-Mage":[1],"Arc Warden":[1,2],"Bloodseeker":[1,3],"Chaos Knight":[1,3],"Clinkz":[1,2,4],"Drow Ranger":[1],"Faceless Void":[1,3],"Gyrocopter":[1,4],"Juggernaut":[1],"Lifestealer":[1],"Luna":[1],"Medusa":[1,2],"Morphling":[1,2],"Naga Siren":[1,4],"Phantom Assassin":[1],"Phantom Lancer":[1],"Riki":[1,4],"Slark":[1],"Spectre":[1],"Sven":[1],"Terrorblade":[1],"Troll Warlord":[1],"Ursa":[1],"Wraith King":[1,3],"Monkey King":[1,2,4],"Muerta":[1,4],"Kez":[1,2],"Templar Assassin":[2,1],"Razor":[1,3,2],"Weaver":[1,4],"Lone Druid":[1,3,2],"Alchemist":[1,2],"Shadow Fiend":[2,1],"Sniper":[2,1,4],"Windranger":[2,3,4,1],"Lina":[2,1,4],"Tiny":[2,4,1],"Nature's Prophet":[3,4,1],"Dragon Knight":[2,3,1],"Bristleback":[3,1],"Abaddon":[3,5,1],"Marci":[4,3,1],"Dawnbreaker":[3,4,1],"Meepo":[2,1],"Broodmother":[3,2,1],"Huskar":[2,1,3],"Viper":[2,3],"Necrophos":[2,3,1],"Leshrac":[2,4],"Death Prophet":[2,3],"Storm Spirit":[2],"Ember Spirit":[2],"Void Spirit":[2],"Puck":[2,3],"Queen of Pain":[2],"Invoker":[2,4],"Outworld Destroyer":[2],"Zeus":[2,4],"Tinker":[2,4,5],"Kunkka":[2,3],"Pangolier":[2,3,4],"Batrider":[2,3,4],"Pugna":[2,4,5],"Lycan":[3,1],"Visage":[3,2,4],"Beastmaster":[3],"Timbersaw":[3,2],"Night Stalker":[3],"Axe":[3],"Mars":[3],"Centaur Warrunner":[3],"Tidehunter":[3],"Underlord":[3],"Slardar":[3],"Legion Commander":[3],"Primal Beast":[3,2],"Doom":[3],"Sand King":[3,4],"Dark Seer":[3],"Brewmaster":[3],"Earthshaker":[4,3,2],"Magnus":[3,2,4],"Enigma":[3,4],"Omniknight":[3,5],"Spirit Breaker":[4,3],"Clockwerk":[4,3],"Tusk":[4],"Earth Spirit":[4,2],"Bounty Hunter":[4],"Nyx Assassin":[4],"Mirana":[4,2],"Rubick":[4,5,2],"Phoenix":[4,3],"Pudge":[4,3,2],"Techies":[4],"Hoodwink":[4],"Snapfire":[4,2],"Skywrath Mage":[4,5,2],"Dark Willow":[4],"Grimstroke":[4,5],"Elder Titan":[4,5,3],"Keeper of the Light":[4,5,2],"Venomancer":[4,5,3],"Vengeful Spirit":[4,5],"Shadow Demon":[4,5],"Silencer":[4,5,2],"Jakiro":[5,4],"Lion":[5,4],"Shadow Shaman":[5,4],"Crystal Maiden":[5,4],"Witch Doctor":[5,4],"Dazzle":[5,4,2],"Oracle":[5],"Disruptor":[5,4],"Lich":[5,4],"Warlock":[5],"Bane":[5,4],"Ancient Apparition":[5,4],"Chen":[5],"Enchantress":[5,4,3],"Io":[5,4],"Treant Protector":[5,4],"Undying":[5,4,3],"Winter Wyvern":[5,4,3],"Ogre Magi":[5,4,3],"Ringmaster":[4,5],"Largo":[5,4]};
 const REGION={11:'US West',12:'US East',13:'Europe West',14:'Korea and Japan',15:'Southeast Asia',16:'Dubai',17:'Australia',18:'Russia',19:'Europe East',20:'South America',21:'South Africa',22:'China',23:'China',24:'Chile',25:'Peru',26:'India',27:'Southeast Asia'};
 const API='https://api.opendota.com/api';
+const STZ_URLS=['https://raw.githubusercontent.com/caryoute-ux/Dota-2-Prediction-/main/data/stratz.json','data/stratz.json'];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=(x,d=0)=>(100*x).toFixed(d)+'%';
@@ -425,7 +462,7 @@ const S={tab:'live',heroes:[],hmap:{},matches:[],model:null,log:[],fb:null,
   set:{key:'',pages:60,details:400,span:10,half:21,line:80,balDate:''},
   meta:{patch:'',patchTs:0,lastSync:0,calls:0,newPatch:false},
   boards:{R:[null,null,null,null,null],D:[null,null,null,null,null],T:[null,null,null,null,null]},
-  live:{team:'R',slot:0},draft:{slot:0},band:'auto',q:'',ins:{view:'win',group:'all'},sync:null};
+  live:{team:'R',slot:0},draft:{slot:0},band:'auto',q:'',ins:{view:'win',group:'all'},sync:null,stz:null,stzMeta:null};
 
 /* ---------- storage ---------- */
 const DB={db:null,mem:{},
@@ -438,7 +475,8 @@ const DB={db:null,mem:{},
 };
 async function loadAll(){
   await DB.open();
-  const [heroes,matches,model,log,set,meta]=await Promise.all(['heroes','matches','model','log','set','meta'].map(k=>DB.get(k)));
+  const [heroes,matches,model,log,set,meta,stz]=await Promise.all(['heroes','matches','model','log','set','meta','stz'].map(k=>DB.get(k)));
+  if(stz)setStz(stz);
   if(heroes)setHeroes(heroes);
   if(matches)S.matches=matches;
   if(model)S.model=model;
@@ -448,6 +486,12 @@ async function loadAll(){
   S.fb=Core.fitFeedback(S.log);
 }
 function setHeroes(h){S.heroes=h.slice().sort((a,b)=>a.name.localeCompare(b.name));S.hmap={};for(const x of S.heroes)S.hmap[x.id]=x}
+function setStz(o){if(!o||!Array.isArray(o.rows)||!o.rows.length)return false;S.stz=Core.indexStz(o.rows);S.stzMeta={updated:o.updated||'',rows:o.rows.length};return true}
+async function refreshStz(){
+  for(const u of STZ_URLS){try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)continue;const o=await r.json();
+    if(setStz(o)){DB.set('stz',o);return true}}catch(e){}}
+  return false;
+}
 const saveSet=()=>DB.set('set',S.set),saveLog=()=>DB.set('log',S.log),saveMeta=()=>DB.set('meta',S.meta);
 
 function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)}
@@ -455,6 +499,8 @@ function patchCutoff(){const bal=S.set.balDate?Math.floor(new Date(S.set.balDate
 
 /* ---------- hero roles ---------- */
 function heroPos(h){
+  const sh=S.stz&&S.stz.share.get(h.id);
+  if(sh&&sh[0]>=300){const p=[1,2,3,4,5].filter(x=>sh[x]/sh[0]>=0.1);if(p.length)return p}
   if(POS[h.name])return POS[h.name];
   const r=h.roles||[],p=[];
   if(r.includes('Carry'))p.push(1,2);if(r.includes('Initiator')||r.includes('Durable'))p.push(3);if(r.includes('Support'))p.push(4,5);
@@ -463,9 +509,10 @@ function heroPos(h){
 
 /* ---------- prediction helpers ---------- */
 const ids=a=>a.filter(x=>x!==null);
-function predictLive(){if(!S.model)return null;return Core.predict(S.model,ids(S.boards.R),ids(S.boards.D),{band:S.band,fb:S.fb,line:S.set.line})}
+const popts=band=>({band,fb:S.fb,line:S.set.line,stz:S.stz});
+function predictLive(){if(!S.model)return null;return Core.predict(S.model,S.boards.R,S.boards.D,popts('auto'))}
 function logUserMatches(){
-  return S.log.filter(e=>e.result).map(e=>({i:'u'+e.id,t:e.ts,u:e.result.duration||2400,b:e.band,w:e.result.win==='R',r:e.r,d:e.d,k:e.result.kills>=0?e.result.kills:-1,c:0,user:true}));
+  return S.log.filter(e=>e.result&&e.result.band!==-2).map(e=>({i:'u'+e.id,t:e.ts,u:e.result.duration||2400,b:e.result.band>=0?e.result.band:e.band,w:e.result.win==='R',r:e.r,d:e.d,k:e.result.kills>=0?e.result.kills:-1,c:0,user:true}));
 }
 function retrain(){
   if(!S.heroes.length)return false;
@@ -488,11 +535,12 @@ function pickerHTML(team,slot,taken,deltas){
   const fit=[],rest=[];
   for(const h of list)(heroPos(h).includes(slot+1)?fit:rest).push(h);
   if(deltas)fit.sort((a,b)=>(deltas[b.id]||0)-(deltas[a.id]||0));
+  else if(S.stz){const sh=h=>{const x=S.stz.share.get(h.id);return x?x[slot+1]:0};fit.sort((a,b)=>sh(b)-sh(a))}
   const btn=h=>{const dv=deltas&&deltas[h.id]!==undefined&&!taken.has(h.id)?`<span class="d ${deltas[h.id]<0?'neg':''}">${deltas[h.id]>=0?'+':''}${(100*deltas[h.id]).toFixed(1)}</span>`:'';
     return `<button data-act="pick" data-hero="${h.id}" ${taken.has(h.id)?'disabled':''}>${esc(h.name)}${dv}</button>`};
   const side=team==='R'?'Radiant ':team==='D'?'Dire ':'';
   return `<div class="picker"><div class="bar"><p>Pick the ${side}${role}</p><input type="search" id="q" placeholder="Search heroes" value="${esc(S.q)}" aria-label="Search heroes"></div>
-    ${fit.length?`<div class="grid-label">Usual ${role} picks${deltas?', best fit first (win chance change, points)':''}</div><div class="grid">${fit.map(btn).join('')}</div>`:''}
+    ${fit.length?`<div class="grid-label">Usual ${role} picks${deltas?', best fit first (win chance change, points)':(S.stz?', most played first':'')}</div><div class="grid">${fit.map(btn).join('')}</div>`:''}
     ${rest.length?`<div class="grid-label">Other heroes</div><div class="grid">${rest.map(btn).join('')}</div>`:''}
     ${!list.length?'<p class="note">No hero matches that search.</p>':''}</div>`;
 }
@@ -528,7 +576,8 @@ function predictionHTML(pr){
     <div class="tug"><div class="r" style="flex-basis:${(pr.p*100).toFixed(1)}%">${pct(pr.p)}</div><div class="d" style="flex-basis:${((1-pr.p)*100).toFixed(1)}%">${pct(1-pr.p)}</div></div>
     <div class="tug-lab"><span>Radiant</span><span>Dire</span></div>
     ${k}
-    <h3 style="margin-top:14px">Match bracket from the draft</h3>${mmrHTML(pr.mmr)}
+    <h3 style="margin-top:14px">Match rank estimated from the picks</h3>${mmrHTML(pr.mmr)}
+    <p class="note">${pr.roles?'Roles count: the forecast uses how each hero performs in the lane you gave it (STRATZ data).':'Roles do not change the forecast yet. Set up the STRATZ data in the Data tab to switch that on.'}</p>
     <p class="note">On held-out matches the win model called ${pct(rep.win.acc,1)} right (always picking one side: ${pct(rep.win.baseAcc,1)}). A draft only tells part of the story.</p>
     <button class="btn" data-act="save" ${pr.picks<10?'disabled':''}>${pr.picks<10?'Pick all ten heroes to save':'Save prediction'}</button>
   </div>`;
@@ -546,8 +595,7 @@ function renderLive(){
   if(!S.heroes.length){el.innerHTML=noModelHTML();return}
   const taken=new Set(ids(S.boards.R).concat(ids(S.boards.D)));
   const pr=predictLive();
-  el.innerHTML=`${bandChips()}
-    <div class="boards">${boardHTML('R','Radiant',S.live.team==='R'?S.live.slot:-1)}${boardHTML('D','Dire',S.live.team==='D'?S.live.slot:-1)}</div>
+  el.innerHTML=`<div class="boards">${boardHTML('R','Radiant',S.live.team==='R'?S.live.slot:-1)}${boardHTML('D','Dire',S.live.team==='D'?S.live.slot:-1)}</div>
     ${taken.size<10?pickerHTML(S.live.team,S.live.slot,taken,null):''}
     ${pr?predictionHTML(pr):noModelHTML()}
     ${taken.size<10?'':pickerHTML(S.live.team,S.live.slot,taken,null)}
@@ -555,9 +603,9 @@ function renderLive(){
 }
 function draftDeltas(slot){
   if(!S.model)return null;
-  const team=ids(S.boards.T.map((h,i)=>i===slot?null:h)),o={band:S.band,fb:S.fb,line:S.set.line};
+  const team=S.boards.T.slice();team[slot]=null;const o=popts(S.band);
   const base=Core.predict(S.model,team,[],o).p,out={};
-  for(const h of S.heroes){if(team.includes(h.id))continue;out[h.id]=Core.predict(S.model,team.concat([h.id]),[],o).p-base}
+  for(const h of S.heroes){if(team.includes(h.id))continue;const t=team.slice();t[slot]=h.id;out[h.id]=Core.predict(S.model,t,[],o).p-base}
   return out;
 }
 function renderDraft(){
@@ -566,7 +614,7 @@ function renderDraft(){
   const team=ids(S.boards.T),taken=new Set(team);
   let an='';
   if(S.model&&team.length){
-    const o={band:S.band,fb:S.fb,line:S.set.line},pr=Core.predict(S.model,team,[],o);
+    const o=popts(S.band),pr=Core.predict(S.model,S.boards.T,[],o);
     const base=Core.predict(S.model,[],[],o);
     const tempo=pr.mu!==undefined?(pr.mu/base.mu-1):null;
     an=`<div class="card"><h3>This lineup against an average enemy draft</h3>
@@ -622,7 +670,9 @@ function logStats(){
     if((p>=.5)===(y===1))acc++;br+=(p-y)*(p-y);ll-=y?Math.log(p):Math.log(1-p);
     if(e.mu>0&&e.result.kills>=0){kn++;mae+=Math.abs(e.mu-e.result.kills);
       if(e.result.kills!==e.line){oun++;if((e.over>=e.under)===(e.result.kills>e.line))ou++}}}
-  return {n:v.length,acc:acc/v.length,brier:br/v.length,ll:ll/v.length,ou:oun?ou/oun:null,oun,mae:kn?mae/kn:null};
+  const rk=v.filter(e=>e.result.band>=0&&e.result.band<=4);
+  return {n:v.length,acc:acc/v.length,brier:br/v.length,ll:ll/v.length,ou:oun?ou/oun:null,oun,mae:kn?mae/kn:null,
+    rn:rk.length,rex:rk.filter(e=>e.band===e.result.band).length,rnear:rk.filter(e=>Math.abs(e.band-e.result.band)<=1).length};
 }
 function renderLog(){
   const el=$('#t-log');
@@ -635,7 +685,8 @@ function renderLog(){
       <div><b>${st.ou===null?'n/a':pct(st.ou)}</b><span>over or under called</span></div>
       <div><b>${st.mae===null?'n/a':st.mae.toFixed(1)}</b><span>average kill miss</span></div></div>
       <p class="note">Brier score ${st.brier.toFixed(3)} and log loss ${st.ll.toFixed(3)}. A coin flip scores 0.250 and 0.693, lower is better.</p>
-      <p class="note">${fb?`Learning from your ${fb.n} verified results: win confidence scaled by ${fb.a.toFixed(2)}, shifted ${fb.b>=0?'+':''}${fb.b.toFixed(2)} toward Radiant, kill forecasts multiplied by ${fb.m.toFixed(2)}.`:`Corrections from your results switch on at 10 verified games and update every 10, so one upset cannot swing the model.`} Verified games also join the training data at triple weight on the next retrain.</p></div>`;
+      ${st.rn?`<p class="note">Rank from the picks: exact in ${st.rex} of ${st.rn} games, within one medal in ${st.rnear}.</p>`:''}
+      <p class="note">${fb?`Learning from your ${fb.n} verified results: win confidence scaled by ${fb.a.toFixed(2)}, shifted ${fb.b>=0?'+':''}${fb.b.toFixed(2)} toward Radiant, kill forecasts multiplied by ${fb.m.toFixed(2)}${fb.mb?`, rank odds shifted toward the ranks your ${fb.nb} ranked results showed`:''}.`:`Corrections from your results switch on at 10 verified games and update every 10, so one upset cannot swing the model.`} Verified games also join the training data at triple weight on the next retrain.</p></div>`;
   }
   const items=S.log.slice().reverse().map(e=>{
     const d=new Date(e.ts*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -645,18 +696,20 @@ function renderLog(){
       let kt='';
       if(k>=0&&e.mu>0){const okK=k===e.line?null:(e.over>=e.under)===(k>e.line);
         kt=`${okK===null?'':`<span class="tag ${okK?'ok':'no'}">${k>e.line?'Over':'Under'} ${e.line} ${okK?'called':'missed'}</span>`}<p class="note">${k} kills, forecast was ${e.mu.toFixed(0)}.</p>`}
-      res=`<span class="tag ${okW?'ok':'no'}">${y?'Radiant':'Dire'} won, ${okW?'called':'missed'}</span>${kt}
+      const rb=e.result.band,rt=rb>=0&&rb<=4?`<span class="tag ${rb===e.band?'ok':'no'}">Rank ${Core.BANDS[rb]}, estimated ${Core.BANDS[e.band]}</span>`:'';
+      res=`<span class="tag ${okW?'ok':'no'}">${y?'Radiant':'Dire'} won, ${okW?'called':'missed'}</span>${rt}${kt}
         <button class="btn ghost" data-act="unres" data-id="${e.id}">Change result</button>`;
     }else{
       res=`<div class="seg" role="group" aria-label="Winner"><button data-act="win" data-id="${e.id}" data-w="R" class="${e.draftWin==='R'?'on':''}">Radiant won</button><button data-act="win" data-id="${e.id}" data-w="D" class="${e.draftWin==='D'?'on':''}">Dire won</button></div>
         <div class="two"><div><label class="f" for="rk${e.id}">Radiant kills</label><input class="f" id="rk${e.id}" inputmode="numeric" pattern="[0-9]*"></div>
         <div><label class="f" for="dk${e.id}">Dire kills</label><input class="f" id="dk${e.id}" inputmode="numeric" pattern="[0-9]*"></div></div>
+        <div class="two"><div><label class="f" for="bd${e.id}">Rank shown after the game</label><select class="f" id="bd${e.id}"><option value="-1">Not shown</option><option value="-2">Below Archon</option>${Core.BANDS.map((n,b)=>`<option value="${b}">${n}</option>`).join('')}</select></div>
+        <div><label class="f" for="mid${e.id}">Match ID (optional)</label><input class="f" id="mid${e.id}" inputmode="numeric" pattern="[0-9]*"></div></div>
         <button class="btn" data-act="result" data-id="${e.id}">Save result</button>
-        <label class="f" for="mid${e.id}">Or fetch it from OpenDota by match ID</label>
-        <div class="row"><input class="f" id="mid${e.id}" inputmode="numeric" pattern="[0-9]*"><button class="btn ghost" style="margin:0;flex:0 0 96px" data-act="fetch" data-id="${e.id}">Fetch</button></div>`;
+        <button class="btn ghost" data-act="fetch" data-id="${e.id}">Fill the result from OpenDota by match ID</button>`;
     }
     return `<div class="card entry"><h3>Radiant ${pct(e.p)}, ${e.mu>0?`${e.mu.toFixed(0)} kills, over ${e.line} at ${pct(e.over)}`:'no kill forecast'}<span>${d}</span></h3>
-      <div class="teams"><b>Radiant</b> ${names(e.r)}<br><b>Dire</b> ${names(e.d)}<br>${Core.BANDS[e.band]}${e.patch?', patch '+esc(e.patch):''}</div>${res}
+      <div class="teams"><b>Radiant</b> ${names(e.r)}<br><b>Dire</b> ${names(e.d)}<br>Estimated rank ${Core.BANDS[e.band]}${e.patch?', patch '+esc(e.patch):''}</div>${res}
       <button class="btn danger" data-act="del" data-id="${e.id}">Delete this prediction</button></div>`}).join('');
   el.innerHTML=top+`<h2>Predictions</h2>`+items;
 }
@@ -693,6 +746,14 @@ function renderData(){
           :`<button class="btn" data-act="sync">Collect matches and retrain</button>`}
       ${m.lastError?`<p class="note neg">${esc(m.lastError)}</p>`:''}
     </div>
+    <h2>STRATZ role data</h2>
+    <div class="card">
+      ${S.stzMeta?`<p style="margin:0">Loaded: ${S.stzMeta.rows.toLocaleString()} hero, rank and position records${S.stzMeta.updated?', collected '+new Date(S.stzMeta.updated).toLocaleString():''}.</p>
+        <p class="note">This tells the model how each hero does in each lane at each rank, so the role slots now change the forecasts. It refreshes once a day from your repository.</p>`
+      :`<p style="margin:0">Not set up yet.</p>
+        <p class="note">STRATZ blocks requests from web pages, so a daily job in your GitHub repository collects it and this app reads the saved file. It needs your STRATZ token stored as a repository secret named STRATZ_TOKEN.</p>`}
+      <button class="btn ghost" data-act="stz">Reload STRATZ data</button>
+    </div>
     <h2>Patch</h2>
     <div class="card">
       <p style="margin:0">${m.patch?`Current patch <b>${esc(m.patch)}</b>, released ${new Date(m.patchTs*1000).toLocaleDateString()}.`:'Patch not loaded yet.'}${m.newPatch?' <span class="gold">New patch detected on the last update.</span>':''}</p>
@@ -713,7 +774,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 1.2</p>`;
+    <p class="note">App version 1.3</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -831,8 +892,10 @@ async function fetchResult(e){
       if(e.r.concat(e.d).some(h=>!hs.has(h))){toast('That match has different heroes than this prediction.');return}
       const rad=new Set(d.players.filter(p=>p.player_slot<128).map(p=>p.hero_id));
       if(e.r.some(h=>!rad.has(h))){toast('The teams are swapped compared with this prediction. Enter the result by hand.');return}}
-    const k=matchKills(d);
-    e.result={win:d.radiant_win?'R':'D',kills:k===null?-1:k,rk:d.radiant_score,dk:d.dire_score,matchId:Number(mid),duration:d.duration};
+    const k=matchKills(d);let band=+$('#bd'+e.id).value;
+    const tiers=(d.players||[]).map(p=>p.rank_tier).filter(x=>x>=10);
+    if(tiers.length>=5){const avg=tiers.reduce((s,x)=>s+Math.floor(x/10)+(x%10)/6,0)/tiers.length;band=Math.floor(avg)-4;if(band<0)band=-2;if(band>4)band=4}
+    e.result={win:d.radiant_win?'R':'D',kills:k===null?-1:k,rk:d.radiant_score,dk:d.dire_score,matchId:Number(mid),duration:d.duration,band};
     afterResult();
   }catch(err){toast(err.message)}
 }
@@ -859,15 +922,16 @@ document.addEventListener('click',ev=>{
     S.boards[t.dataset.team]=S.boards.T.slice();S.boards[other]=S.boards[other].map(h=>mine.has(h)?null:h);
     const j=S.boards[other].indexOf(null);S.live={team:other,slot:j<0?0:j};setTab('live')}
   else if(a==='save'){const pr=predictLive();if(!pr||pr.picks<10)return;
-    let band=S.band;if(band==='auto'){band=0;for(let b=1;b<5;b++)if(pr.mmr[b]>pr.mmr[band])band=b}
-    S.log.push({id:Date.now(),ts:nowS(),r:S.boards.R.slice(),d:S.boards.D.slice(),band,bandMode:S.band,p:pr.p,z0:pr.z0,
-      mu:pr.mu||0,mu0:pr.mu0||0,over:pr.over||0,under:pr.under||0,line:S.set.line,mmr:pr.mmr,patch:S.meta.patch,result:null});
+    let band=0;for(let b=1;b<5;b++)if(pr.mmr[b]>pr.mmr[band])band=b;
+    S.log.push({id:Date.now(),ts:nowS(),r:S.boards.R.slice(),d:S.boards.D.slice(),band,bandMode:'auto',p:pr.p,z0:pr.z0,
+      mu:pr.mu||0,mu0:pr.mu0||0,over:pr.over||0,under:pr.under||0,line:S.set.line,mmr:pr.mmr,mmr0:pr.mmr0,patch:S.meta.patch,result:null});
     saveLog();toast('Prediction saved. Enter the result in the Results tab after the game.')}
-  else if(a==='win'){const e=entry();e.draftWin=t.dataset.w;const rk=$('#rk'+e.id).value,dk=$('#dk'+e.id).value;renderLog();$('#rk'+e.id).value=rk;$('#dk'+e.id).value=dk}
+  else if(a==='win'){const e=entry();e.draftWin=t.dataset.w;t.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===t))}
   else if(a==='result'){const e=entry(),rk=$('#rk'+e.id).value.trim(),dk=$('#dk'+e.id).value.trim();
     if(!e.draftWin){toast('Choose which team won.');return}
     if(!/^\d+$/.test(rk)||!/^\d+$/.test(dk)){toast('Enter both kill counts as whole numbers.');return}
-    e.result={win:e.draftWin,rk:+rk,dk:+dk,kills:+rk+ +dk};afterResult()}
+    const mid=$('#mid'+e.id).value.trim();
+    e.result={win:e.draftWin,rk:+rk,dk:+dk,kills:+rk+ +dk,band:+$('#bd'+e.id).value,matchId:/^\d+$/.test(mid)?Number(mid):null};afterResult()}
   else if(a==='fetch')fetchResult(entry());
   else if(a==='unres'){const e=entry();e.draftWin=e.result.win;e.result=null;S.fb=Core.fitFeedback(S.log);saveLog();render()}
   else if(a==='del'){if(t.dataset.sure){S.log=S.log.filter(e=>String(e.id)!==t.dataset.id);S.fb=Core.fitFeedback(S.log);saveLog();render()}
@@ -875,6 +939,7 @@ document.addEventListener('click',ev=>{
   else if(a==='ins'){S.ins.view=t.dataset.view;render()}
   else if(a==='grp'){S.ins.group=t.dataset.group==='all'?'all':+t.dataset.group;render()}
   else if(a==='sync')sync();
+  else if(a==='stz'){toast('Checking for STRATZ data');refreshStz().then(ok=>{toast(ok?'STRATZ role data loaded.':'No STRATZ data file found in the repository yet.');render()})}
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
   else if(a==='export'){const blob=new Blob([JSON.stringify({v:1,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
@@ -898,7 +963,7 @@ document.addEventListener('change',ev=>{
       DB.set('heroes',S.heroes);DB.set('matches',S.matches);saveLog();saveMeta();saveSet();S.fb=Core.fitFeedback(S.log);retrain();toast('Backup restored.');render();
     }catch(e){toast('That file is not a Dota Draft Lab backup.')}};f.readAsText(ev.target.files[0])}
 });
-loadAll().then(()=>{if(!S.heroes.length)setTab('data');else render()});
+loadAll().then(()=>{if(!S.heroes.length)setTab('data');else render();refreshStz().then(ok=>{if(ok)render()})});
 </script>
 </body>
 </html>
