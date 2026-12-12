@@ -42,7 +42,7 @@ p.note{color:var(--muted);font-size:13px;margin:6px 4px}
 .empty b{color:var(--text)}
 
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:#121a22;border-top:1px solid var(--line);display:flex;justify-content:center;z-index:5;padding-bottom:env(safe-area-inset-bottom)}
-nav.tabs button{flex:1;max-width:144px;background:none;border:0;border-top:3px solid transparent;padding:12px 2px 14px;font:600 16px/1 var(--cond);color:var(--muted)}
+nav.tabs button{flex:1;min-width:0;max-width:144px;background:none;border:0;border-top:3px solid transparent;padding:12px 2px 14px;font:600 16px/1 var(--cond);color:var(--muted)}
 nav.tabs button.on{color:var(--text);border-top-color:var(--gold)}
 
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
@@ -133,6 +133,7 @@ progress{width:100%;height:10px;accent-color:var(--gold)}
   <section class="tab" id="t-kills"></section>
   <section class="tab" id="t-insights"></section>
   <section class="tab" id="t-log"></section>
+  <section class="tab" id="t-finder"></section>
   <section class="tab" id="t-data"></section>
 </main>
 <nav class="tabs" id="nav">
@@ -140,6 +141,7 @@ progress{width:100%;height:10px;accent-color:var(--gold)}
   <button data-tab="kills">Kills</button>
   <button data-tab="insights">Insights</button>
   <button data-tab="log">Results</button>
+  <button data-tab="finder">Finder</button>
   <button data-tab="data">Data</button>
 </nav>
 <div id="toast" role="status"></div>
@@ -521,6 +523,7 @@ const ROLES=['Carry','Midlane','Offlane','Soft Support','Hard Support'];
 const POS={"Anti-Mage":[1],"Arc Warden":[1,2],"Bloodseeker":[1,3],"Chaos Knight":[1,3],"Clinkz":[1,2,4],"Drow Ranger":[1],"Faceless Void":[1,3],"Gyrocopter":[1,4],"Juggernaut":[1],"Lifestealer":[1],"Luna":[1],"Medusa":[1,2],"Morphling":[1,2],"Naga Siren":[1,4],"Phantom Assassin":[1],"Phantom Lancer":[1],"Riki":[1,4],"Slark":[1],"Spectre":[1],"Sven":[1],"Terrorblade":[1],"Troll Warlord":[1],"Ursa":[1],"Wraith King":[1,3],"Monkey King":[1,2,4],"Muerta":[1,4],"Kez":[1,2],"Templar Assassin":[2,1],"Razor":[1,3,2],"Weaver":[1,4],"Lone Druid":[1,3,2],"Alchemist":[1,2],"Shadow Fiend":[2,1],"Sniper":[2,1,4],"Windranger":[2,3,4,1],"Lina":[2,1,4],"Tiny":[2,4,1],"Nature's Prophet":[3,4,1],"Dragon Knight":[2,3,1],"Bristleback":[3,1],"Abaddon":[3,5,1],"Marci":[4,3,1],"Dawnbreaker":[3,4,1],"Meepo":[2,1],"Broodmother":[3,2,1],"Huskar":[2,1,3],"Viper":[2,3],"Necrophos":[2,3,1],"Leshrac":[2,4],"Death Prophet":[2,3],"Storm Spirit":[2],"Ember Spirit":[2],"Void Spirit":[2],"Puck":[2,3],"Queen of Pain":[2],"Invoker":[2,4],"Outworld Destroyer":[2],"Zeus":[2,4],"Tinker":[2,4,5],"Kunkka":[2,3],"Pangolier":[2,3,4],"Batrider":[2,3,4],"Pugna":[2,4,5],"Lycan":[3,1],"Visage":[3,2,4],"Beastmaster":[3],"Timbersaw":[3,2],"Night Stalker":[3],"Axe":[3],"Mars":[3],"Centaur Warrunner":[3],"Tidehunter":[3],"Underlord":[3],"Slardar":[3],"Legion Commander":[3],"Primal Beast":[3,2],"Doom":[3],"Sand King":[3,4],"Dark Seer":[3],"Brewmaster":[3],"Earthshaker":[4,3,2],"Magnus":[3,2,4],"Enigma":[3,4],"Omniknight":[3,5],"Spirit Breaker":[4,3],"Clockwerk":[4,3],"Tusk":[4],"Earth Spirit":[4,2],"Bounty Hunter":[4],"Nyx Assassin":[4],"Mirana":[4,2],"Rubick":[4,5,2],"Phoenix":[4,3],"Pudge":[4,3,2],"Techies":[4],"Hoodwink":[4],"Snapfire":[4,2],"Skywrath Mage":[4,5,2],"Dark Willow":[4],"Grimstroke":[4,5],"Elder Titan":[4,5,3],"Keeper of the Light":[4,5,2],"Venomancer":[4,5,3],"Vengeful Spirit":[4,5],"Shadow Demon":[4,5],"Silencer":[4,5,2],"Jakiro":[5,4],"Lion":[5,4],"Shadow Shaman":[5,4],"Crystal Maiden":[5,4],"Witch Doctor":[5,4],"Dazzle":[5,4,2],"Oracle":[5],"Disruptor":[5,4],"Lich":[5,4],"Warlock":[5],"Bane":[5,4],"Ancient Apparition":[5,4],"Chen":[5],"Enchantress":[5,4,3],"Io":[5,4],"Treant Protector":[5,4],"Undying":[5,4,3],"Winter Wyvern":[5,4,3],"Ogre Magi":[5,4,3],"Ringmaster":[4,5],"Largo":[5,4]};
 const REGION={11:'US West',12:'US East',13:'Europe West',14:'Korea and Japan',15:'Southeast Asia',16:'Dubai',17:'Australia',18:'Russia',19:'Europe East',20:'South America',21:'South Africa',22:'China',23:'China',24:'Chile',25:'Peru',26:'India',27:'Southeast Asia'};
 const API='https://api.opendota.com/api';
+const APP_VERSION='2.1';
 const $=s=>document.querySelector(s);
 const NB=Core.NB;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -818,6 +821,140 @@ function renderLog(){
       <button class="btn danger" data-act="del" data-id="${e.id}">Delete this prediction</button></div>`}).join('');
   el.innerHTML=top+`<h2>Predictions</h2>`+items;
 }
+/* ---------- Live Match Finder: live-data test ---------- */
+const LT={run:null,polls:[],raw:null,keys:null,pkeys:null,err:[],started:0,dur:300,every:15};
+function median(a){if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y),m=Math.floor(b.length/2);return b.length%2?b[m]:(b[m-1]+b[m])/2}
+function redactGame(g){
+  const c=JSON.parse(JSON.stringify(g));
+  const scrub=p=>{if(!p||typeof p!=='object')return;for(const k of Object.keys(p))if(/name|account|steam|persona|avatar/i.test(k)&&k!=='server_steam_id'&&k!=='hero_id')p[k]='(hidden)'};
+  if(Array.isArray(c.players))c.players.forEach(scrub);
+  for(const k of Object.keys(c))if(/team_name|name$/i.test(k))c[k]='(hidden)';
+  return c;
+}
+function compactGame(g){
+  const pl=Array.isArray(g.players)?g.players:[];
+  return {id:String(g.match_id||''),sid:String(g.server_steam_id||''),gt:g.game_time,rs:g.radiant_score,ds:g.dire_score,mmr:g.average_mmr,
+    lt:g.lobby_type,gm:g.game_mode,lg:g.league_id,np:pl.length,h:pl.map(p=>p.hero_id||0),side:pl.map(p=>p.team!==undefined?p.team:(p.is_radiant!==undefined?(p.is_radiant?0:1):(p.player_slot!==undefined?(p.player_slot<128?0:1):null))),
+    lu:g.last_update_time,dl:g.delay,sp:g.spectators,de:g.deactivate_time,ac:g.activate_time};
+}
+async function livePoll(){
+  const q=new URLSearchParams();if(S.set.key)q.set('api_key',S.set.key);
+  const t0=performance.now(),rec={t:Date.now()/1000,ms:0,status:0,n:0,games:[]};
+  try{
+    const res=await fetch(API+'/live'+(q.toString()?'?'+q:''),{cache:'no-store'});S.meta.calls++;
+    rec.status=res.status;rec.ms=Math.round(performance.now()-t0);rec.t=Date.now()/1000;
+    if(res.ok){const d=await res.json();
+      if(Array.isArray(d)){rec.n=d.length;rec.games=d.map(compactGame);
+        if(!LT.raw&&d.length){const pick=d.find(g=>Array.isArray(g.players)&&g.players.length===10)||d[0];LT.raw=redactGame(pick)}
+        const ks=LT.keys||new Set(),pk=LT.pkeys||new Set();
+        for(const g of d){Object.keys(g).forEach(k=>ks.add(k));if(Array.isArray(g.players))for(const p of g.players)Object.keys(p).forEach(k=>pk.add(k))}
+        LT.keys=ks;LT.pkeys=pk;
+      }else LT.err.push(`${new Date().toLocaleTimeString()}: answer was not a list`);
+    }else LT.err.push(`${new Date().toLocaleTimeString()}: HTTP ${res.status}`);
+  }catch(e){rec.ms=Math.round(performance.now()-t0);LT.err.push(`${new Date().toLocaleTimeString()}: ${e.message||'request failed'}`)}
+  LT.polls.push(rec);
+}
+async function runLiveTest(){
+  if(LT.run)return;
+  LT.polls=[];LT.raw=null;LT.keys=null;LT.pkeys=null;LT.err=[];LT.started=Date.now();LT.run=true;LT.stop=false;
+  let lock=null;try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+  const end=LT.started+LT.dur*1000;
+  while(!LT.stop){
+    await livePoll();if(S.tab==='finder')renderFinder();
+    if(Date.now()+LT.every*1000>end)break;
+    const until=Date.now()+LT.every*1000;
+    while(Date.now()<until&&!LT.stop){await sleep(500);const p=$('#lt-prog');if(p)p.value=(Date.now()-LT.started)/(LT.dur*1000)}
+  }
+  if(lock){try{lock.release()}catch(e){}}
+  LT.run=null;saveMeta();if(S.tab==='finder')renderFinder();
+}
+function liveReport(){
+  const ok=LT.polls.filter(p=>p.status===200&&p.games.length);if(!ok.length)return null;
+  const last=ok[ok.length-1],all=new Map();
+  for(const p of ok)for(const g of p.games){const k=g.id&&g.id!=='0'?g.id:'s'+g.sid;if(!all.has(k))all.set(k,[]);all.get(k).push(Object.assign({t:p.t},g))}
+  const G=last.games,n=G.length,share=f=>G.filter(f).length;
+  const has=v=>v!==undefined&&v!==null;
+  const full=g=>g.np===10&&g.h.filter(x=>x>0).length===10;
+  const cnt=(f)=>{const c={};for(const g of G){const k=f(g);c[k]=(c[k]||0)+1}return Object.entries(c).sort((a,b)=>b[1]-a[1])};
+  const mm=G.map(g=>g.mmr).filter(x=>x>0);
+  const stale=[],steps=[],luGaps=[],scoreChanges=[];
+  for(const p of ok)for(const g of p.games)if(g.lu>0)stale.push(p.t-g.lu);
+  for(const seq of all.values()){
+    if(seq.length>=3){const a=seq[0],b=seq[seq.length-1];if(b.t>a.t&&has(a.gt)&&has(b.gt))steps.push((b.gt-a.gt)/(b.t-a.t))}
+    const lus=[...new Set(seq.map(x=>x.lu).filter(x=>x>0))].sort((x,y)=>x-y);for(let i=1;i<lus.length;i++)luGaps.push(lus[i]-lus[i-1]);
+    let ch=0;for(let i=1;i<seq.length;i++)if(seq[i].rs!==seq[i-1].rs||seq[i].ds!==seq[i-1].ds)ch++;if(seq.length>1)scoreChanges.push(ch);
+  }
+  return {polls:LT.polls.length,okPolls:ok.length,ms:median(ok.map(p=>p.ms)),minutes:(last.t-ok[0].t)/60,
+    perPoll:{min:Math.min(...ok.map(p=>p.n)),max:Math.max(...ok.map(p=>p.n)),last:n},distinct:all.size,
+    fields:{heroes10:share(full),time:share(g=>has(g.gt)),rk:share(g=>has(g.rs)),dk:share(g=>has(g.ds)),mmr:share(g=>g.mmr>0),side:share(g=>g.side.filter(x=>x===0||x===1).length===10),lu:share(g=>g.lu>0)},
+    drafting:share(g=>!full(g)),inGame:share(g=>full(g)&&g.gt>0),ended:share(g=>g.de>0),
+    lobby:cnt(g=>g.lt),mode:cnt(g=>g.gm),league:share(g=>g.lg>0),
+    mmr:{n:mm.length,min:mm.length?Math.min(...mm):null,med:median(mm),max:mm.length?Math.max(...mm):null,
+      b:[[8000,1e9],[7000,8000],[6000,7000],[5000,6000],[1,5000]].map(([lo,hi])=>[lo,hi,mm.filter(x=>x>=lo&&x<hi).length])},
+    stale:median(stale),staleMax:stale.length?Math.max(...stale):null,delay:median(G.map(g=>g.dl).filter(x=>x>=0)),
+    rate:median(steps),luGap:median(luGaps),scoreCh:scoreChanges.length?scoreChanges.reduce((a,b)=>a+b,0)/scoreChanges.length:null,
+    sample:G.slice().sort((a,b)=>(b.mmr||0)-(a.mmr||0)).slice(0,12),keys:LT.keys?[...LT.keys].sort():[],pkeys:LT.pkeys?[...LT.pkeys].sort():[]};
+}
+const LOBBY={0:'normal',1:'practice',2:'tournament',5:'team match',7:'ranked'},MODE={1:'All Pick (unranked)',2:"Captains Mode",3:'Random Draft',4:'Single Draft',5:'All Random',16:'Captains Draft',18:'Ability Draft',22:'All Pick',23:'Turbo'};
+const lname=(m,k)=>m[k]?`${m[k]} (${k})`:`code ${k}`;
+const fmtT=s=>has0(s)?`${s<0?'-':''}${Math.floor(Math.abs(s)/60)}:${String(Math.abs(s)%60).padStart(2,'0')}`:'n/a';
+function has0(v){return v!==undefined&&v!==null}
+const heroNm=id=>id>0?(S.hmap[id]?S.hmap[id].name:'#'+id):'(none yet)';
+function reportText(R){
+  const f=R.fields,n=R.perPoll.last,pc=x=>`${x}/${n}`;
+  const L=[`Dota Draft Lab ${APP_VERSION} live-data test, ${new Date().toISOString()}`,
+    `Polls: ${R.okPolls} ok of ${R.polls}, every ${LT.every}s over ${R.minutes.toFixed(1)} min, median response ${R.ms} ms`,
+    `Games per poll: ${R.perPoll.min}-${R.perPoll.max}; distinct games seen: ${R.distinct}`,
+    `Fields (last poll): 10 heroes ${pc(f.heroes10)}, game time ${pc(f.time)}, Radiant kills ${pc(f.rk)}, Dire kills ${pc(f.dk)}, avg MMR ${pc(f.mmr)}, team side for all 10 ${pc(f.side)}, last_update_time ${pc(f.lu)}`,
+    `Status: drafting ${R.drafting}, in game ${R.inGame}, ended ${R.ended}`,
+    `Lobby: ${R.lobby.map(([k,v])=>lname(LOBBY,k)+' '+v).join(', ')}`,`Mode: ${R.mode.map(([k,v])=>lname(MODE,k)+' '+v).join(', ')}`,`League games: ${R.league}`,
+    `MMR: n=${R.mmr.n}, min ${R.mmr.min}, median ${R.mmr.med}, max ${R.mmr.max}; ${R.mmr.b.map(([lo,hi,c])=>`${hi>9e8?lo+'+':lo+'-'+hi} ${c}`).join(', ')}`,
+    `Data age at fetch (now - last_update_time): median ${R.stale===null?'n/a':R.stale.toFixed(0)+'s'}, max ${R.staleMax===null?'n/a':R.staleMax.toFixed(0)+'s'}; delay field median ${R.delay===null?'n/a':R.delay+'s'}`,
+    `Game clock advance per real second: ${R.rate===null?'n/a':R.rate.toFixed(2)}; median gap between updates of a game: ${R.luGap===null?'n/a':R.luGap+'s'}; score changes per game during test: ${R.scoreCh===null?'n/a':R.scoreCh.toFixed(1)}`,
+    `Game keys: ${R.keys.join(', ')}`,`Player keys: ${R.pkeys.join(', ')}`,'',
+    'Top games by MMR (last poll):',...R.sample.map(g=>`${g.id} | MMR ${g.mmr||'n/a'} | ${fmtT(g.gt)} | ${g.rs}-${g.ds} | ${lname(LOBBY,g.lt)}, ${lname(MODE,g.gm)} | delay ${g.dl}s | R: ${g.h.slice(0,5).map(heroNm).join(', ')} | D: ${g.h.slice(5).map(heroNm).join(', ')}`),
+    ...(LT.err.length?['','Errors:',...LT.err.slice(-10)]:[]),'','One raw game (player names hidden):',JSON.stringify(LT.raw)];
+  return L.join('\n');
+}
+function renderFinder(){
+  const el=$('#t-finder');if(!el)return;
+  const R=liveReport(),running=!!LT.run;
+  let body='';
+  if(R){
+    const f=R.fields,n=R.perPoll.last,yn=(x,lab)=>`<tr><td class="name">${lab}</td><td class="${x===n?'pos':x?'gold':'neg'}">${x} of ${n}</td></tr>`;
+    body=`
+    <h2>What the live list contains</h2>
+    <div class="card"><div class="stat"><div><b>${n}</b><span>games in the last poll</span></div><div><b>${R.distinct}</b><span>different games seen</span></div><div><b>${R.ms} ms</b><span>typical response</span></div></div>
+      <table style="margin-top:8px"><tr><th>Field</th><th>Games that have it</th></tr>
+      ${yn(f.heroes10,'All 10 hero IDs')}${yn(f.time,'Game time')}${yn(f.rk,'Radiant kills')}${yn(f.dk,'Dire kills')}${yn(f.mmr,'Average MMR')}${yn(f.side,'Team side for every hero')}${yn(f.lu,'Last update time')}</table>
+      <p class="note">${R.drafting} still drafting (heroes not all picked yet), ${R.inGame} in game${R.ended?`, ${R.ended} already ended`:''}.</p></div>
+    <h2>Which games are included</h2>
+    <div class="card"><p class="note" style="margin-top:0">Lobby: ${R.lobby.map(([k,v])=>`${esc(lname(LOBBY,k))} ${v}`).join(', ')}.</p>
+      <p class="note">Mode: ${R.mode.map(([k,v])=>`${esc(lname(MODE,k))} ${v}`).join(', ')}. Tournament (league) games: ${R.league}.</p>
+      <p class="note">Average MMR: ${R.mmr.n?`lowest ${R.mmr.min}, middle ${R.mmr.med}, highest ${R.mmr.max}. ${R.mmr.b.map(([lo,hi,c])=>`${hi>9e8?lo+' and up':lo+' to '+(hi-1)}: ${c}`).join(', ')}.`:'not given for any game.'}</p></div>
+    <h2>How fresh the data is</h2>
+    <div class="card"><table>
+      <tr><td class="name">Age of a game's data when fetched</td><td>${R.stale===null?'n/a':`${R.stale.toFixed(0)} s typical, ${R.staleMax.toFixed(0)} s worst`}</td></tr>
+      <tr><td class="name">Spectator delay reported</td><td>${R.delay===null?'n/a':R.delay+' s'}</td></tr>
+      <tr><td class="name">A game's data refreshes every</td><td>${R.luGap===null?'n/a (run longer)':R.luGap+' s'}</td></tr>
+      <tr><td class="name">Game clock moves per real second</td><td>${R.rate===null?'n/a (run longer)':R.rate.toFixed(2)}</td></tr>
+      <tr><td class="name">Score changes per game during the test</td><td>${R.scoreCh===null?'n/a':R.scoreCh.toFixed(1)}</td></tr></table>
+      <p class="note">A clock that moves about 1.00 per second means the feed is live, just behind by the delay. The spectator delay is on top of the data age.</p></div>
+    <h2>Top games by MMR right now</h2>
+    ${R.sample.map(g=>`<div class="card"><h3>${esc(g.id)} <span style="color:var(--muted);font:400 13px var(--body)">MMR ${g.mmr||'n/a'}, ${fmtT(g.gt)}, ${g.rs} - ${g.ds}</span></h3>
+      <div class="teams"><b style="color:var(--radiant)">Radiant</b> ${g.h.slice(0,5).map(h=>esc(heroNm(h))).join(', ')}<br><b style="color:var(--dire)">Dire</b> ${g.h.slice(5).map(h=>esc(heroNm(h))).join(', ')}<br>${esc(lname(LOBBY,g.lt))}, ${esc(lname(MODE,g.gm))}, delay ${g.dl} s, ${g.sp||0} spectators</div></div>`).join('')}
+    <button class="btn" data-act="lt-copy">Copy the full report</button>
+    <p class="note">Paste the report into the chat with Claude. Player names are left out of it.</p>`;
+  }
+  el.innerHTML=`<h2 style="margin-top:14px">Live Match Finder</h2>
+    <div class="card"><h3>Step 1: test the live data source</h3>
+      <p class="note" style="margin-top:0">This polls OpenDota's list of live games (built from Valve's top live games) every ${LT.every} seconds and checks what it really contains. Matching against 1xBet comes after this test.</p>
+      ${running?`<progress id="lt-prog" max="1" value="${(Date.now()-LT.started)/(LT.dur*1000)}"></progress><p class="note">Poll ${LT.polls.length}, keep this screen open.</p><button class="btn danger" data-act="lt-stop">Stop the test</button>`
+      :`<label class="f" for="lt-dur">Test length</label><select class="f" id="lt-dur">${[[120,'2 minutes'],[300,'5 minutes'],[600,'10 minutes']].map(([v,l])=>`<option value="${v}" ${LT.dur===v?'selected':''}>${l}</option>`).join('')}</select>
+        <button class="btn" data-act="lt-run">${R?'Run the test again':'Run the test'}</button>`}
+      ${LT.err.length?`<p class="note neg">${esc(LT.err[LT.err.length-1])}${LT.err.length>1?` (${LT.err.length} errors)`:''}</p>`:''}
+    </div>${body}`;
+}
 function renderData(){
   const el=$('#t-data'),s=S.set,m=S.meta,sy=S.sync;
   const cut=patchCutoff(),post=S.matches.filter(x=>x.t>=cut).length,withK=S.matches.filter(x=>x.k>=0).length;
@@ -874,7 +1011,7 @@ function renderData(){
       <button class="btn ghost" data-act="export">Download backup file</button>
       <label class="f" for="imp">Restore from a backup file</label><input class="f" id="imp" type="file" accept="application/json,.json">
       <button class="btn danger" data-act="wipe">Delete all stored matches</button></div>
-    <p class="note">App version 2.0</p>`;
+    <p class="note">App version ${APP_VERSION}</p>`;
 }
 function renderHeader(){
   const m=S.meta;$('#hdr').textContent=S.matches.length?`${m.patch?'Patch '+m.patch+', ':''}${S.matches.length.toLocaleString()} matches`:'No data yet';
@@ -882,7 +1019,7 @@ function renderHeader(){
 function render(){
   renderHeader();
   document.querySelectorAll('section.tab').forEach(x=>{if(x.id!=='t-'+S.tab)x.innerHTML=''});
-  ({live:renderLive,kills:renderKills,insights:renderInsights,log:renderLog,data:renderData})[S.tab]();
+  ({live:renderLive,kills:renderKills,insights:renderInsights,log:renderLog,finder:renderFinder,data:renderData})[S.tab]();
 }
 function setTab(t){S.tab=t;S.q='';document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+t));
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));render();window.scrollTo(0,0)}
@@ -1037,6 +1174,9 @@ document.addEventListener('click',ev=>{
   else if(a==='sync')sync();
   else if(a==='goto-data')setTab('data');
   else if(a==='goto-live')setTab('live');
+  else if(a==='lt-run'){const d=$('#lt-dur');if(d)LT.dur=+d.value;runLiveTest()}
+  else if(a==='lt-stop'){LT.stop=true}
+  else if(a==='lt-copy'){const R=liveReport();if(!R)return;navigator.clipboard.writeText(reportText(R)).then(()=>toast('Report copied. Paste it into the chat.'),()=>toast('Copy was blocked by the browser.'))}
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
   else if(a==='export'){const blob=new Blob([JSON.stringify({v:2,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
