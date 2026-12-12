@@ -1,7 +1,7 @@
 {
  "name": "Dota Draft Lab",
  "short_name": "Draft Lab",
- "description": "Draft-based win, kill and rank forecasts for ranked Dota 2 matches.",
+ "description": "Draft-based win, kill and rank forecasts, plus a side-aware live match finder for Dota 2.",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

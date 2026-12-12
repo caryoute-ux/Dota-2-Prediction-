@@ -1,0 +1,16 @@
+{
+  "name": "dota-draft-lab-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Live Match Finder API for Dota Draft Lab. Keeps the Steam Web API key server-side.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/providers.test.mjs test/server.test.mjs",
+    "stratz": "node tools/stratz-check.js",
+    "sources": "node tools/probe-sources.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

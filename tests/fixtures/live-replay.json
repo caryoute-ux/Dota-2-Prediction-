@@ -1,0 +1,77 @@
+{
+  "kind": "replay-fixture",
+  "synthetic": true,
+  "generated": "2026-12-12",
+  "disclaimer": "SYNTHETIC TEST DATA. These candidates were typed by hand to exercise the interface and unit tests. They are not live matches, do not come from Valve or OpenDota, and must never be read as a successful live identification.",
+  "note": "Hero ids are real Dota hero ids so portraits render. Match ids and server ids are placeholders. Candidates A and B deliberately share all ten heroes with almost identical time and kills to exercise the ambiguity rule.",
+  "candidates": [
+    {
+      "id": "9000000001",
+      "matchId": 9000000001,
+      "serverSteamId": "90000000000000001",
+      "heroes": [
+        { "heroId": 1, "side": "R" }, { "heroId": 2, "side": "R" }, { "heroId": 3, "side": "R" },
+        { "heroId": 4, "side": "R" }, { "heroId": 5, "side": "R" }, { "heroId": 6, "side": "D" },
+        { "heroId": 7, "side": "D" }, { "heroId": 8, "side": "D" }, { "heroId": 9, "side": "D" },
+        { "heroId": 10, "side": "D" }
+      ],
+      "gameTime": 1450,
+      "radiantKills": 18,
+      "direKills": 12,
+      "averageMmr": 9100,
+      "updatedAt": 1797074400000,
+      "source": "replay"
+    },
+    {
+      "id": "9000000002",
+      "matchId": 9000000002,
+      "serverSteamId": "90000000000000002",
+      "heroes": [
+        { "heroId": 1, "side": "R" }, { "heroId": 2, "side": "R" }, { "heroId": 3, "side": "R" },
+        { "heroId": 4, "side": "R" }, { "heroId": 5, "side": "R" }, { "heroId": 6, "side": "D" },
+        { "heroId": 7, "side": "D" }, { "heroId": 8, "side": "D" }, { "heroId": 9, "side": "D" },
+        { "heroId": 10, "side": "D" }
+      ],
+      "gameTime": 1462,
+      "radiantKills": 19,
+      "direKills": 12,
+      "averageMmr": 9150,
+      "updatedAt": 1797074412000,
+      "source": "replay"
+    },
+    {
+      "id": "9000000003",
+      "matchId": 9000000003,
+      "serverSteamId": "90000000000000003",
+      "heroes": [
+        { "heroId": 11, "side": "R" }, { "heroId": 16, "side": "R" }, { "heroId": 17, "side": "R" },
+        { "heroId": 18, "side": "R" }, { "heroId": 19, "side": "R" }, { "heroId": 20, "side": "D" },
+        { "heroId": 21, "side": "D" }, { "heroId": 22, "side": "D" }, { "heroId": 23, "side": "D" },
+        { "heroId": 25, "side": "D" }
+      ],
+      "gameTime": 2600,
+      "radiantKills": 30,
+      "direKills": 28,
+      "averageMmr": 8900,
+      "updatedAt": 1797074300000,
+      "source": "replay"
+    },
+    {
+      "id": "9000000004",
+      "matchId": 9000000004,
+      "serverSteamId": "90000000000000004",
+      "heroes": [
+        { "heroId": 1, "side": "R" }, { "heroId": 2, "side": "R" }, { "heroId": 3, "side": "R" },
+        { "heroId": 11, "side": "R" }, { "heroId": 12, "side": "R" }, { "heroId": 13, "side": "D" },
+        { "heroId": 14, "side": "D" }, { "heroId": 15, "side": "D" }, { "heroId": 16, "side": "D" },
+        { "heroId": 17, "side": "D" }
+      ],
+      "gameTime": 1441,
+      "radiantKills": 15,
+      "direKills": 14,
+      "averageMmr": 8700,
+      "updatedAt": 1797074200000,
+      "source": "replay"
+    }
+  ]
+}

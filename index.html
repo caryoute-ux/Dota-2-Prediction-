@@ -10,6 +10,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Dota Draft Lab</title>
+<script src="hero-templates.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -124,6 +125,56 @@ progress{width:100%;height:10px;accent-color:var(--gold)}
 .seg button{flex:1;background:none;border:0;padding:10px 4px;font:600 15px/1 var(--cond);color:var(--muted)}
 .seg button.on{background:var(--raised);color:var(--text)}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:#0d141b;border:1px solid var(--gold);border-radius:8px;padding:10px 14px;font-size:14px;display:none;z-index:9;max-width:90%}
+
+/* Live Match Finder */
+.src{display:flex;gap:8px;flex-wrap:wrap}
+.src button{background:none;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:600 14px var(--cond);color:var(--muted)}
+.src button.on{border-color:var(--gold);color:var(--text)}
+.badge{display:inline-block;border-radius:5px;padding:2px 7px;font:600 12px var(--cond);letter-spacing:.02em;margin-left:6px}
+.badge.live{background:rgba(88,184,138,.18);color:var(--radiant)}
+.badge.test{background:rgba(226,176,74,.18);color:var(--gold)}
+.badge.diag{background:rgba(209,73,91,.18);color:var(--dire)}
+.badge.src{background:var(--raised);color:var(--muted)}
+#lx-drop{border:1px dashed var(--line);border-radius:10px;padding:14px;text-align:center;color:var(--muted);font-size:13px}
+#lx-drop.over{border-color:var(--gold);color:var(--text)}
+#lx-wrap{position:relative;margin-top:8px;display:none}
+#lx-prev{width:100%;display:block;border-radius:8px;cursor:crosshair;touch-action:none}
+.lx-row{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.lx-row>*{flex:1;min-width:110px}
+.slots{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:10px}
+.slot-h{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:5px;text-align:center;font-size:11px;color:var(--muted);min-width:0}
+.slot-h img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block;background:var(--bg)}
+.slot-h b{display:block;font:600 12px/1.15 var(--cond);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.slot-h.low{border-color:var(--gold)}
+.slot-h.wait b{color:var(--muted);font-weight:500}
+.slot-h .sc{display:block;color:var(--muted);font-size:10px}
+.cand{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0}
+.cand.strong{border-color:var(--radiant)}
+.cand .hp{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;margin:6px 0 8px}
+.cand .hp img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:4px;background:var(--bg);display:block}
+.cand .hp span{border-radius:5px;overflow:hidden;display:block}
+.cand .hp span.r{border:1px solid var(--radiant)}
+.cand .hp span.d{border:1px solid var(--dire)}
+.cand .hp span.q{border:1px dashed var(--line)}
+.cand .hp span.hit{outline:2px solid var(--gold);outline-offset:-2px}
+.cand .hp span.wrong{outline:2px dashed var(--dire);outline-offset:-2px;opacity:.9}
+.cand .hp span.miss{opacity:.4}
+.bar{height:6px;border-radius:3px;background:var(--raised);overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--gold)}
+.bar.strong i{background:var(--radiant)}
+.kv{font-size:13px;color:var(--muted)}
+.kv b{color:var(--text);font-weight:600}
+.lx-warn{color:var(--gold);font-size:13px;margin:6px 4px}
+.lx-err{color:var(--dire);font-size:13px;margin:6px 4px}
+.picklist{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+.picklist button{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:9px 10px;font-size:14px}
+.picklist button:first-child{border-top:0}
+.picklist button:hover{background:var(--raised)}
+details>summary{cursor:pointer;font:600 16px var(--cond);color:var(--text)}
+.draft-team{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:6px 0}
+.draft-team b{font:600 13px var(--cond);flex:0 0 52px}
+.draft-team span{display:inline-block;width:34px;height:34px}
+.draft-team img{width:34px;height:34px;border-radius:5px;object-fit:cover;background:var(--bg);display:block}
 </style>
 </head>
 <body>
@@ -511,7 +562,155 @@ function insights(heroes,matches,model,o){
   return {games,kg,meanK,overRate,heroes:hs,pairs};
 }
 
-return {BANDS,NB,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,poisCdf,poisPmf,sig,lgt,rng};
+/* ---------- screenshot fingerprints (pure, DOM-free) ---------- */
+/* A fingerprint is 48 hex chars: 16 chars of 9x8 dHash, then 32 chars (16 bytes) of a 4x4 luminance signature. */
+function hamming16(a,b){
+  if(typeof a!=='string'||typeof b!=='string'||a.length<16||b.length<16)return 64;
+  let d=0;
+  for(let i=0;i<16;i++){const x=parseInt(a[i],16)^parseInt(b[i],16);d+=(x&1)+((x>>1)&1)+((x>>2)&1)+((x>>3)&1)}
+  return d;
+}
+function fpScore(obs,tpl){
+  if(typeof obs!=='string'||typeof tpl!=='string'||obs.length<48||tpl.length<48)return 0;
+  const dh=1-hamming16(obs,tpl)/64;
+  let s=0;
+  for(let i=16;i<48;i+=2){const d=parseInt(obs.substr(i,2),16)-parseInt(tpl.substr(i,2),16);s+=d*d}
+  const rms=Math.sqrt(s/16)/255;
+  return clamp(0.72*dh+0.28*(1-rms),0,1);
+}
+/* templates: {heroId:{n,s,t:[fingerprint,...]}} */
+function bestFp(obs,tpl){
+  if(!tpl||!Array.isArray(tpl.t))return 0;
+  let best=0;
+  for(const t of tpl.t){const v=fpScore(obs,t);if(v>best)best=v}
+  return best;
+}
+function rankFp(obs,templates,limit){
+  const out=[];
+  for(const id in templates||{}){const s=bestFp(obs,templates[id]);if(s>0.2)out.push({id:+id,score:s})}
+  out.sort((a,b)=>b.score-a.score);
+  return limit?out.slice(0,limit):out;
+}
+
+/* ---------- candidate matching (pure) ---------- */
+function candHeroes(c){
+  return ((c&&c.heroes)||[]).map(h=>typeof h==='number'?{heroId:h,side:null}:{heroId:h.heroId,side:(h.side==='R'||h.side==='D')?h.side:null});
+}
+function heroOverlap(obs,c){
+  const obsIds=(obs&&obs.heroes)||[],ch=candHeroes(c),obsCount=obsIds.length,candCount=ch.length;
+  const base={score:0,overlap:0,overlapAll:0,matched:0,rMatched:0,dMatched:0,cross:0,crossR:0,crossD:0,obsCount,candCount,sidesKnown:false,order:'sides unknown'};
+  if(!obsCount||!candCount)return base;
+  const candSet=new Set(ch.map(x=>x.heroId));
+  let overlapAll=0;for(const id of obsIds)if(candSet.has(id))overlapAll++;
+  const oR=obs.sides&&Array.isArray(obs.sides.R)?new Set(obs.sides.R):null;
+  const oD=obs.sides&&Array.isArray(obs.sides.D)?new Set(obs.sides.D):null;
+  const sidesKnown=ch.every(x=>x.side==='R'||x.side==='D');
+  if(!oR||!oD||!sidesKnown){
+    return Object.assign({},base,{score:clamp(overlapAll/Math.max(obsCount,candCount,1),0,1),overlap:overlapAll,overlapAll,sidesKnown});
+  }
+  let rMatched=0,dMatched=0,crossR=0,crossD=0;
+  for(const h of ch){
+    const inR=oR.has(h.heroId),inD=oD.has(h.heroId);
+    if(!inR&&!inD)continue;
+    if(h.side==='R'){if(inR)rMatched++;else crossR++;}
+    else {if(inD)dMatched++;else crossD++;}
+  }
+  const matched=rMatched+dMatched,cross=crossR+crossD;
+  const order=cross===0?'same sides':(matched===0?'swapped sides':'mixed sides');
+  return {score:clamp(overlapAll/Math.max(obsCount,candCount,1),0,1),overlap:matched,overlapAll,matched,rMatched,dMatched,cross,crossR,crossD,obsCount,candCount,sidesKnown,order};
+}
+function killOverlap(obs,c){
+  const n=v=>typeof v==='number'&&isFinite(v);
+  if(!(n(obs.radiantKills)&&n(obs.direKills)&&n(c.radiantKills)&&n(c.direKills)))return null;
+  const ot=obs.radiantKills+obs.direKills,ct=c.radiantKills+c.direKills;
+  const total=1-Math.min(1,Math.abs(ot-ct)/Math.max(20,ot));
+  const sides=1-Math.min(1,(Math.abs(obs.radiantKills-c.radiantKills)+Math.abs(obs.direKills-c.direKills))/Math.max(10,ot));
+  return clamp(0.6*total+0.4*sides,0,1);
+}
+function killOverlap(obs,c){
+  const n=v=>typeof v==='number'&&isFinite(v);
+  if(!(n(obs.radiantKills)&&n(obs.direKills)&&n(c.radiantKills)&&n(c.direKills)))return null;
+  const ot=obs.radiantKills+obs.direKills,ct=c.radiantKills+c.direKills;
+  const total=1-Math.min(1,Math.abs(ot-ct)/Math.max(20,ot));
+  const sides=1-Math.min(1,(Math.abs(obs.radiantKills-c.radiantKills)+Math.abs(obs.direKills-c.direKills))/Math.max(10,ot));
+  return clamp(0.6*total+0.4*sides,0,1);
+}
+/* obs: {heroes:[id], sides?:{R:[id],D:[id]}, gameTime?, radiantKills?, direKills?}
+   cand: {heroes:[id]|[ {heroId,side} ], gameTime?, radiantKills?, direKills?, averageMmr?}
+   opts: {maxTimeDelta=600}. Missing observations drop out of the weighted average (weights renormalise). */
+function scoreCandidate(obs,c,opts){
+  opts=opts||{};
+  const maxDelta=opts.maxTimeDelta>0?opts.maxTimeDelta:600;
+  const hero=heroOverlap(obs,c);
+  let time=null,dt=null;
+  const hasFrom=typeof obs.timeFrom==='number'&&isFinite(obs.timeFrom);
+  const hasTo=typeof obs.timeTo==='number'&&isFinite(obs.timeTo);
+  if(hasFrom||hasTo){
+    /* Absolute range filter (e.g. 0-10 minutes): a candidate must report a time in range. */
+    if(typeof c.gameTime!=='number'||!isFinite(c.gameTime))return {filtered:'timeUnknown',hero};
+    const lo=hasFrom?obs.timeFrom:0,hi=hasTo?obs.timeTo:Infinity;
+    if(lo>hi)return {filtered:'time',dt:null,hero};
+    if(c.gameTime<lo||c.gameTime>hi)return {filtered:'time',dt:c.gameTime<lo?lo-c.gameTime:c.gameTime-hi,hero};
+    time=1;
+  }else if(typeof obs.gameTime==='number'&&isFinite(obs.gameTime)&&typeof c.gameTime==='number'&&isFinite(c.gameTime)){
+    dt=Math.abs(obs.gameTime-c.gameTime);
+    if(dt>maxDelta)return {filtered:'time',dt,hero};
+    time=1-dt/maxDelta;
+  }
+  const kill=killOverlap(obs,c);
+  const rankHero=(hero.sidesKnown&&obs.sides&&obs.sides.R&&obs.sides.D)?hero.matched:hero.overlapAll;
+  const W={hero:0.7,time:0.15,kill:0.15};
+  let num=W.hero*hero.score,den=W.hero;
+  if(time!==null){num+=W.time*time;den+=W.time}
+  if(kill!==null){num+=W.kill*kill;den+=W.kill}
+  const score=den?clamp(num/den,0,1):0;
+  return {score,rankHero,hero:hero.score,time,kill,dt,parts:hero,
+    weights:{hero:W.hero/den,time:time!==null?W.time/den:0,kill:kill!==null?W.kill/den:0}};
+}
+function rankCandidates(obs,cands,opts){
+  opts=opts||{};
+  const req=opts.requireRarest&&opts.rarestId?opts.rarestId:null;
+  const minMmr=opts.minMmr>0?opts.minMmr:0;
+  const fullOnly=!!opts.requireFullRoster;
+  const minHits=opts.minHeroMatches>0?opts.minHeroMatches:0;
+  const items=[],excluded=[],drop={time:0,timeUnknown:0,rarest:0,mmr:0,incomplete:0,noHero:0};
+  for(const c of cands||[]){
+    if(minMmr&&typeof c.averageMmr==='number'&&c.averageMmr>0&&c.averageMmr<minMmr){drop.mmr++;excluded.push({cand:c,reason:'mmr'});continue}
+    if(req&&!candHeroes(c).some(x=>x.heroId===req)){drop.rarest++;excluded.push({cand:c,reason:'rarest'});continue}
+    if(fullOnly&&candHeroes(c).length<10){drop.incomplete++;excluded.push({cand:c,reason:'incomplete',count:candHeroes(c).length});continue}
+    const s=scoreCandidate(obs,c,opts);
+    if(s.filtered){drop[s.filtered]=(drop[s.filtered]||0)+1;excluded.push({cand:c,reason:s.filtered,dt:s.dt,score:s.hero});continue}
+    if(minHits&&s.rankHero<minHits){drop.noHero++;excluded.push({cand:c,reason:'noHero'});continue}
+    s.cand=c;items.push(s);
+  }
+  items.sort((a,b)=>b.rankHero-a.rankHero||b.parts.overlapAll-a.parts.overlapAll||a.parts.cross-b.parts.cross||b.score-a.score);
+  const best=items[0]||null,second=items[1]||null;
+  const margin=best&&second?best.rankHero-second.rankHero:null;
+  const full=!!(best&&best.parts.obsCount===10&&best.parts.candCount===10&&best.parts.sidesKnown&&best.parts.matched===10);
+  const label=!best?'none':(full?'full':'partial');
+  const ambiguous=!!(best&&second&&best.rankHero===second.rankHero&&best.rankHero>0);
+  return {items,excluded,best,second,margin,label,ambiguous,drop,count:(cands||[]).length};
+}
+/* Rarest first. Unknown counts go last. */
+function rarityRank(ids,counts){
+  const seen=new Set(),rows=[];
+  for(const id of ids||[]){
+    if(seen.has(id))continue;seen.add(id);
+    const c=counts?counts[id]:undefined;
+    rows.push({id,count:typeof c==='number'?c:null});
+  }
+  rows.sort((a,b)=>{
+    if(a.count===null&&b.count===null)return a.id-b.id;
+    if(a.count===null)return 1;
+    if(b.count===null)return -1;
+    return a.count-b.count||a.id-b.id;
+  });
+  return rows;
+}
+
+return {BANDS,NB,MMR,GROUP,train,predict,fitFeedback,insights,indexStz,roleDelta,nbCdf,nbPmf,poisCdf,poisPmf,sig,lgt,rng,
+  vision:{hamming16,fpScore,bestFp,rankFp},
+  match:{candHeroes,heroOverlap,killOverlap,scoreCandidate,rankCandidates,rarityRank}};
 })();
 if(typeof module!=='undefined')module.exports=Core;
 </script>
@@ -523,7 +722,7 @@ const ROLES=['Carry','Midlane','Offlane','Soft Support','Hard Support'];
 const POS={"Anti-Mage":[1],"Arc Warden":[1,2],"Bloodseeker":[1,3],"Chaos Knight":[1,3],"Clinkz":[1,2,4],"Drow Ranger":[1],"Faceless Void":[1,3],"Gyrocopter":[1,4],"Juggernaut":[1],"Lifestealer":[1],"Luna":[1],"Medusa":[1,2],"Morphling":[1,2],"Naga Siren":[1,4],"Phantom Assassin":[1],"Phantom Lancer":[1],"Riki":[1,4],"Slark":[1],"Spectre":[1],"Sven":[1],"Terrorblade":[1],"Troll Warlord":[1],"Ursa":[1],"Wraith King":[1,3],"Monkey King":[1,2,4],"Muerta":[1,4],"Kez":[1,2],"Templar Assassin":[2,1],"Razor":[1,3,2],"Weaver":[1,4],"Lone Druid":[1,3,2],"Alchemist":[1,2],"Shadow Fiend":[2,1],"Sniper":[2,1,4],"Windranger":[2,3,4,1],"Lina":[2,1,4],"Tiny":[2,4,1],"Nature's Prophet":[3,4,1],"Dragon Knight":[2,3,1],"Bristleback":[3,1],"Abaddon":[3,5,1],"Marci":[4,3,1],"Dawnbreaker":[3,4,1],"Meepo":[2,1],"Broodmother":[3,2,1],"Huskar":[2,1,3],"Viper":[2,3],"Necrophos":[2,3,1],"Leshrac":[2,4],"Death Prophet":[2,3],"Storm Spirit":[2],"Ember Spirit":[2],"Void Spirit":[2],"Puck":[2,3],"Queen of Pain":[2],"Invoker":[2,4],"Outworld Destroyer":[2],"Zeus":[2,4],"Tinker":[2,4,5],"Kunkka":[2,3],"Pangolier":[2,3,4],"Batrider":[2,3,4],"Pugna":[2,4,5],"Lycan":[3,1],"Visage":[3,2,4],"Beastmaster":[3],"Timbersaw":[3,2],"Night Stalker":[3],"Axe":[3],"Mars":[3],"Centaur Warrunner":[3],"Tidehunter":[3],"Underlord":[3],"Slardar":[3],"Legion Commander":[3],"Primal Beast":[3,2],"Doom":[3],"Sand King":[3,4],"Dark Seer":[3],"Brewmaster":[3],"Earthshaker":[4,3,2],"Magnus":[3,2,4],"Enigma":[3,4],"Omniknight":[3,5],"Spirit Breaker":[4,3],"Clockwerk":[4,3],"Tusk":[4],"Earth Spirit":[4,2],"Bounty Hunter":[4],"Nyx Assassin":[4],"Mirana":[4,2],"Rubick":[4,5,2],"Phoenix":[4,3],"Pudge":[4,3,2],"Techies":[4],"Hoodwink":[4],"Snapfire":[4,2],"Skywrath Mage":[4,5,2],"Dark Willow":[4],"Grimstroke":[4,5],"Elder Titan":[4,5,3],"Keeper of the Light":[4,5,2],"Venomancer":[4,5,3],"Vengeful Spirit":[4,5],"Shadow Demon":[4,5],"Silencer":[4,5,2],"Jakiro":[5,4],"Lion":[5,4],"Shadow Shaman":[5,4],"Crystal Maiden":[5,4],"Witch Doctor":[5,4],"Dazzle":[5,4,2],"Oracle":[5],"Disruptor":[5,4],"Lich":[5,4],"Warlock":[5],"Bane":[5,4],"Ancient Apparition":[5,4],"Chen":[5],"Enchantress":[5,4,3],"Io":[5,4],"Treant Protector":[5,4],"Undying":[5,4,3],"Winter Wyvern":[5,4,3],"Ogre Magi":[5,4,3],"Ringmaster":[4,5],"Largo":[5,4]};
 const REGION={11:'US West',12:'US East',13:'Europe West',14:'Korea and Japan',15:'Southeast Asia',16:'Dubai',17:'Australia',18:'Russia',19:'Europe East',20:'South America',21:'South Africa',22:'China',23:'China',24:'Chile',25:'Peru',26:'India',27:'Southeast Asia'};
 const API='https://api.opendota.com/api';
-const APP_VERSION='2.1';
+const APP_VERSION='3.0';
 const $=s=>document.querySelector(s);
 const NB=Core.NB;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -532,10 +731,14 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const nowS=()=>Math.floor(Date.now()/1000);
 
 const S={tab:'live',heroes:[],hmap:{},matches:[],model:null,log:[],fb:null,
-  set:{key:'',pages:60,details:400,span:10,half:21,line:80,balDate:''},
+  set:{key:'',pages:60,details:400,span:10,half:21,line:80,balDate:'',apiBase:'',maxDelta:600,minMmr:0,requireRarest:true},
   meta:{patch:'',patchTs:0,lastSync:0,calls:0,newPatch:false},
   boards:{R:[null,null,null,null,null],D:[null,null,null,null,null],T:[null,null,null,null,null]},
-  live:{team:'R',slot:0},draft:{slot:0},band:'auto',q:'',ins:{view:'win',group:'all'},sync:null,stz:null,stzMeta:null};
+  live:{team:'R',slot:0},draft:{slot:0},band:'auto',q:'',ins:{view:'win',group:'all'},sync:null,stz:null,stzMeta:null,pickStats:null,
+  finder:{layout:'row10',tile:64,inset:6,confMin:0.66,
+    heroes:[null,null,null,null,null,null,null,null,null,null],rarestId:null,rarestAuto:true,
+    obs:{time:'',timeFrom:'',timeTo:'',rk:'',dk:''},fullOnly:false,pollSec:0,lastKind:'replay',
+    editSlot:-1,fq:'',slots:[],candidates:[],fetched:null,confirmed:[],snapMsg:'',err:'',srcErr:'',busy:''}};
 
 /* ---------- storage ---------- */
 const DB={db:null,mem:{},
@@ -553,13 +756,19 @@ function upgradeData(matches,log,heroes){
 }
 async function loadAll(){
   await DB.open();
-  const [heroes,matches,model,log,set,meta,stz]=await Promise.all(['heroes','matches','model','log','set','meta','stz'].map(k=>DB.get(k)));
+  const [heroes,matches,model,log,set,meta,stz,conf,picks]=await Promise.all(['heroes','matches','model','log','set','meta','stz','finderConfirmed','pickStats'].map(k=>DB.get(k)));
   if(heroes)setHeroes(heroes);
   if(matches)S.matches=matches;
   if(model)S.model=model;
   if(log)S.log=log;
   if(set)Object.assign(S.set,set);
   if(meta)Object.assign(S.meta,meta);
+  if(Array.isArray(conf)){
+    const ok=conf.filter(x=>Array.isArray(x.heroes)&&x.heroes.length===10);
+    S.finder.confirmed=ok;
+    if(ok.length!==conf.length)DB.set('finderConfirmed',ok);
+  }
+  if(picks&&picks.counts)S.pickStats=picks;
   if(S.meta.dv!==2){
     upgradeData(S.matches,S.log,S.heroes);S.model=null;S.meta.dv=2;
     DB.set('matches',S.matches);DB.set('heroes',S.heroes);DB.set('model',null);saveLog();saveMeta();
@@ -571,7 +780,7 @@ async function loadAll(){
 }
 function setHeroes(h){S.heroes=h.slice().sort((a,b)=>a.name.localeCompare(b.name));S.hmap={};for(const x of S.heroes)S.hmap[x.id]=x}
 function setStz(o){if(!o||!Array.isArray(o.rows)||!o.rows.length)return false;S.stz=Core.indexStz(o.rows);S.stzMeta={updated:o.updated||'',rows:o.rows.length};return true}
-const saveSet=()=>DB.set('set',S.set),saveLog=()=>DB.set('log',S.log),saveMeta=()=>DB.set('meta',S.meta);
+const saveSet=()=>DB.set('set',S.set),saveLog=()=>DB.set('log',S.log),saveMeta=()=>DB.set('meta',S.meta),saveFinder=()=>DB.set('finderConfirmed',S.finder.confirmed);
 
 function toast(msg){const t=$('#toast');t.textContent=msg;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)}
 function patchCutoff(){const bal=S.set.balDate?Math.floor(new Date(S.set.balDate+'T00:00:00Z').getTime()/1000):0;return Math.max(S.meta.patchTs||0,bal||0)}
@@ -603,7 +812,7 @@ function retrain(){
 function boardHTML(team,title,active){
   const b=S.boards[team];
   return `<div class="board ${team}"><h3>${title}</h3>${ROLES.map((role,i)=>{
-    const h=b[i]!==null?S.hmap[b[i]]:null;
+    const h=b[i]!==null?heroMeta(b[i]):null;
     return `<div class="slot ${active===i?'on':''}" data-act="slot" data-team="${team}" data-slot="${i}" role="button" tabindex="0">
       <span class="txt"><small>${role}</small><strong class="${h?'':'none'}">${h?esc(h.name):'Tap to pick'}</strong></span>
       ${h?`<button class="x" data-act="clear" data-team="${team}" data-slot="${i}" aria-label="Remove ${esc(h.name)}">✕</button>`:''}</div>`}).join('')}</div>`;
@@ -662,7 +871,7 @@ function predictionHTML(pr){
   </div>`;
 }
 function noModelHTML(){
-  return `<div class="empty"><b>No model yet.</b> Open the Data tab, paste your OpenDota key and collect matches. Predictions appear here once at least 300 matches are stored.</div>`;
+  return `<div class="empty"><b>No model yet.</b> Pick ten heroes below first; predictions need a trained model, which the Data tab collects. If the hero list is empty, load it from OpenDota without a key: <button class="btn ghost" data-act="load-heroes">Load hero list (OpenDota)</button></div>`;
 }
 
 /* ---------- tabs ---------- */
@@ -691,7 +900,7 @@ function scoreboardHTML(){
 function renderKills(){
   const el=$('#t-kills');
   if(!S.heroes.length){el.innerHTML=noModelHTML();return}
-  const line=S.set.line,nR=ids(S.boards.R),nD=ids(S.boards.D),names=a=>a.length?a.map(h=>esc(S.hmap[h].name)).join(', '):'no picks yet';
+  const line=S.set.line,nR=ids(S.boards.R),nD=ids(S.boards.D),names=a=>a.length?a.map(h=>esc(heroLabel(h))).join(', '):'no picks yet';
   const match=`<div class="card"><h3>Match from the Live tab</h3>
     <div class="teams" style="font-size:14px"><b style="color:var(--radiant)">Radiant</b> ${names(nR)}<br><b style="color:var(--dire)">Dire</b> ${names(nD)}</div>
     ${nR.length+nD.length<10?`<p class="note">${nR.length+nD.length} of 10 heroes picked. Missing heroes are treated as average ones.</p>`:''}
@@ -703,8 +912,8 @@ function renderKills(){
   const row=(name,mu,over,hit,miss,w)=>`<tr><td class="name">${name}</td><td>${(mu*fbm).toFixed(1)}</td><td>${over===null?'':pct(over)}</td><td>${pct(hit)}</td><td>${miss.toFixed(1)}</td><td>${w===null?'':pct(w)}</td></tr>`;
   const lines=[line-20,line-10,line-5,line,line+5,line+10,line+20].filter(x=>x>0);
   const I=Core.insights(S.heroes,S.matches,S.model,{group:'all',line,since:0}),st={};for(const h of I.heroes)st[h.id]=h;
-  const heroRow=(id,team)=>{const h=st[id],e=Math.exp(K.kh[S.model.ix[id]])-1;
-    return `<tr><td class="name">${esc(S.hmap[id].name)}</td><td>${team}</td><td class="${e>=0?'gold':''}">${(e>=0?'+':'')+pct(e,1)}</td><td>${h&&h.avgK?h.avgK.toFixed(1):'n/a'}</td><td>${h?h.kg:0}</td></tr>`};
+  const heroRow=(id,team)=>{const h=st[id],ixv=S.model&&S.model.ix?S.model.ix[id]:undefined,e=ixv===undefined?null:Math.exp(K.kh[ixv])-1;
+    return `<tr><td class="name">${esc(heroLabel(id))}</td><td>${team}</td><td class="${e!==null&&e>=0?'gold':''}">${e===null?'n/a':(e>=0?'+':'')+pct(e,1)}</td><td>${h&&h.avgK?h.avgK.toFixed(1):'n/a'}</td><td>${h?h.kg:0}</td></tr>`};
   const picked=nR.map(id=>heroRow(id,'Radiant')).concat(nD.map(id=>heroRow(id,'Dire'))).join('');
   const gain=L.base-L.comb;
   el.innerHTML=match+`
@@ -916,8 +1125,400 @@ function reportText(R){
     ...(LT.err.length?['','Errors:',...LT.err.slice(-10)]:[]),'','One raw game (player names hidden):',JSON.stringify(LT.raw)];
   return L.join('\n');
 }
-function renderFinder(){
-  const el=$('#t-finder');if(!el)return;
+/* ---------- Live Match Finder: providers, recognition, matching UI ----------
+   The backend contract is documented in backend/API.md. Nothing here fakes live data:
+   the replay provider is a static fixture and is labelled as test data throughout. */
+const LM={img:null,url:null,rect:null,clicks:[],scale:1,rarity:null,raritySig:'',poll:null};
+const CDN='https://cdn.cloudflare.steamstatic.com';
+function heroTemplates(){return (typeof window!=='undefined'&&window.HERO_TPL&&window.HERO_TPL.heroes)||null}
+function heroMeta(id){
+  const h=S.hmap&&S.hmap[id];
+  if(h)return {name:h.name,icon:h.icon||'',slug:''};
+  const p=S.pickStats&&S.pickStats.heroes&&S.pickStats.heroes[id];
+  if(p&&p.name)return {name:p.name,icon:p.icon||'',slug:p.slug||''};
+  const t=heroTemplates();
+  if(t&&t[id])return {name:t[id].n,icon:'',slug:t[id].s};
+  return {name:'Hero #'+id,icon:'',slug:''};
+}
+function heroLabel(id){return id===null||id===undefined?'':heroMeta(id).name}
+function heroIconURL(id){
+  const m=heroMeta(id);
+  if(m.icon)return CDN+(m.icon[0]==='/'?m.icon:'/'+m.icon);
+  if(m.slug)return CDN+'/apps/dota2/images/dota_react/heroes/icons/'+m.slug+'.png';
+  return '';
+}
+function heroImg(id){
+  const u=heroIconURL(id);if(!u)return '';
+  return `<img src="${esc(u)}" alt="${esc(heroLabel(id))}" loading="lazy" title="${esc(heroLabel(id))}">`;
+}
+const PROVIDER_COMPARE=[
+  ['Valve Steam Web API','Top-live: 2/10 games ten heroes (tournament), 8/10 four-player event, 0 ranked All Pick','Realtime 1x but delayed (list 2010 s / 23-18 vs realtime 1143 s / 12-8; delay 900 s); 3/10 list rows frozen','Event rows only; 0/tournaments, no rank','Steam key (verified)'],
+  ['Dota 2 Game Coordinator','10/10 (the client Watch list)','Seconds','Yes','Steam login + GC (excluded)'],
+  ['OpenDota /live (keyless)','4/10 on 94% of rows; 10/10 only 4/100 league rows','Frozen: 0 clocks and 0 updates advanced in 12 s','Yes on most rows','None'],
+  ['STRATZ GraphQL','Unverified: account blocked before any live query','Unverified (403: 100 public games required)','Unknown','Token; 403 until eligible'],
+  ['dota2.com datafeed','None (metadata only)','n/a','No','None'],
+  ['TrackDota','None: site retired','n/a','No','None'],
+  ['dota2.ru ticker','Pro matches; ranked pub rosters absent','n/a','No','Public pages'],
+  ['Liquipedia','Tournaments only','n/a','No','Public MediaWiki API'],
+  ['SofaScore/PandaScore/Abios','Pro esports only','Pro feeds only','No','Token/paid; Cloudflare'],
+  ['Windrun / D2PT / Dotabuff','No public live roster API (AD stats / pro pubs)','n/a','Some','Provider approval / Cloudflare'],
+  ['Replay fixture','Synthetic 10/10','Not live','Synthetic','Static file']
+];
+function finderProvidersHTML(){
+  return `<details class="card"><summary>Provider comparison (measured 2026-12-12)</summary>
+    <div style="overflow-x:auto"><table style="margin-top:8px"><tr><th>Source</th><th>Roster</th><th>Freshness</th><th>MMR</th><th>Access</th></tr>
+    ${PROVIDER_COMPARE.map(r=>`<tr><td class="name">${esc(r[0])}</td><td style="text-align:left">${esc(r[1])}</td><td style="text-align:left">${esc(r[2])}</td><td>${esc(r[3])}</td><td style="text-align:left">${esc(r[4])}</td></tr>`).join('')}</table></div>
+    <p class="note">No keyless source has shown complete ranked live rosters. The matcher requires a full ten-hero source roster and a full ten-hero draft before a match can be confirmed.</p>
+    <p class="note">OpenDota mirrors Valve's top-live feed (partners 1/2 in its source). Whether Valve's partner 0 list matches the client's ranked list is untested and cannot be checked without a key.</p>
+    <p class="note">Direct measurements from 2026-12-12: 100 OpenDota /live rows plus unauthenticated requests to each source. Facts only, not capability claims.</p>
+  </details>`;
+}
+function finderPickCounts(){
+  const out={};let source='';
+  for(const h of S.heroes){
+    if(!Array.isArray(h.picks))continue;
+    let s=0;for(const v of h.picks)if(typeof v==='number')s+=v;
+    if(s>0){out[h.id]=(out[h.id]||0)+s;source='stored patch pick counts'}
+  }
+  if(!source&&S.pickStats&&S.pickStats.counts){
+    for(const id in S.pickStats.counts)out[id]=S.pickStats.counts[id];
+    if(Object.keys(out).length)source='OpenDota pick counts ('+new Date(S.pickStats.ts*1000).toLocaleDateString()+')';
+  }
+  if(!source&&S.matches.length){
+    for(const m of S.matches)for(const id of (m.r||[]).concat(m.d||[]))out[id]=(out[id]||0)+1;
+    if(Object.keys(out).length)source='appearances in your stored matches';
+  }
+  return {counts:out,source};
+}
+async function fetchPickRates(){
+  const f=S.finder;f.busy='picks';f.srcErr='';render();
+  try{
+    const {body}=await jfetch(API+'/heroStats');
+    if(!Array.isArray(body))throw new Error('OpenDota returned no hero list.');
+    const counts={},heroes={},list=[];
+    for(const h of body){
+      let s=0;for(const tier of [3,4,5,6,7,8])s+=Number(h[tier+'_pick']||0)||0;
+      const file=String(h.icon||'').split('/').pop()||'';
+      heroes[h.id]={name:h.localized_name,icon:h.icon||'',slug:file.replace(/\.png.*$/,'')};
+      counts[h.id]=s;
+      list.push({id:h.id,name:h.localized_name,roles:h.roles||[],icon:h.icon||'',img:h.img||'',
+        picks:[3,4,5,6,7,8].map(t=>h[t+'_pick']),wins:[3,4,5,6,7,8].map(t=>h[t+'_win'])});
+    }
+    S.pickStats={ts:Math.floor(Date.now()/1000),counts,heroes};
+    await DB.set('pickStats',S.pickStats);
+    /* Also load the hero list so the Live tab becomes usable without a match sync (keyless). */
+    if(list.length){setHeroes(list);await DB.set('heroes',S.heroes)}
+    LM.raritySig='';autoRarestFinder();
+    toast('Hero list and pick rates loaded from OpenDota (no key needed).');
+  }catch(e){f.srcErr='Could not load hero list/pick rates: '+(e.message||e)}
+  f.busy='';LM.raritySig='';render();
+}
+function draftHeroes(){return ids(S.boards.R).concat(ids(S.boards.D))}
+function clockSeconds(v){
+  const t=String(v||'').trim();
+  const mm=/^(\d{1,3}):([0-5]?\d)$/.exec(t);
+  if(mm)return (+mm[1])*60+(+mm[2]);
+  if(/^\d{1,6}$/.test(t))return +t;
+  return null;
+}
+function finderObs(){
+  const f=S.finder,R=ids(S.boards.R),D=ids(S.boards.D),heroes=R.concat(D);
+  const timeFrom=clockSeconds(f.obs.timeFrom),timeTo=clockSeconds(f.obs.timeTo);
+  let gameTime=null;
+  if(timeFrom===null&&timeTo===null)gameTime=clockSeconds(f.obs.time);
+  const num=x=>/^\d{1,4}$/.test(String(x).trim())?+String(x).trim():null;
+  const o={heroes,gameTime,timeFrom,timeTo,radiantKills:num(f.obs.rk),direKills:num(f.obs.dk)};
+  if(R.length===5&&D.length===5)o.sides={R,D};
+  return o;
+}
+function autoRarestFinder(){
+  const f=S.finder,{counts,source}=finderPickCounts();
+  const h=draftHeroes();
+  const rows=Core.match.rarityRank(h,counts);
+  LM.rarity={rows,source};LM.raritySig=h.join(',');
+  if(f.rarestAuto||!rows.some(r=>r.id===f.rarestId))f.rarestId=rows.length?rows[0].id:null;
+}
+function finderRank(){
+  const f=S.finder;
+  return Core.match.rankCandidates(finderObs(),f.candidates,{
+    maxTimeDelta:Math.max(30,+S.set.maxDelta||600),
+    requireRarest:false,
+    requireFullRoster:false,
+    minHeroMatches:1,
+    minMmr:0
+  });
+}
+function normCand(c){
+  const heroes=((c&&c.heroes)||[]).map(h=>typeof h==='number'?{heroId:h,side:null}:{heroId:+h.heroId,side:(h.side==='R'||h.side==='D')?h.side:null}).filter(h=>h.heroId>0);
+  return {id:String(c.id||c.matchId||Math.random()),matchId:c.matchId||c.id||null,serverSteamId:c.serverSteamId||null,heroes,
+    gameTime:typeof c.gameTime==='number'?c.gameTime:null,
+    radiantKills:typeof c.radiantKills==='number'?c.radiantKills:null,
+    direKills:typeof c.direKills==='number'?c.direKills:null,
+    averageMmr:typeof c.averageMmr==='number'?c.averageMmr:null,
+    updatedAt:c.updatedAt||null,source:c.source||''};
+}
+function jfetch(url,opt){
+  const t0=performance.now();
+  const ctl=('AbortController' in window)?new AbortController():null;
+  const to=setTimeout(()=>{try{if(ctl)ctl.abort()}catch(e){}},(opt&&opt.timeout)||15000);
+  return fetch(url,{signal:ctl?ctl.signal:undefined,cache:'no-store',headers:{accept:'application/json'}})
+    .then(async res=>{
+      const ms=Math.round(performance.now()-t0);
+      let body=null;try{body=await res.json()}catch(e){}
+      if(!res.ok){const m=(body&&(body.error||body.message))||'';const err=new Error('HTTP '+res.status+(m?': '+m:''));err.status=res.status;throw err}
+      return {body,ms};
+    })
+    .finally(()=>clearTimeout(to));
+}
+async function backendLive(){
+  const base=(S.set.apiBase||'').trim().replace(/\/$/,'');
+  if(!base)throw new Error('Set the backend API base URL first (it holds the Steam key).');
+  const q=new URLSearchParams({max:'60'});
+  if(+S.set.minMmr)q.set('minMmr',S.set.minMmr);
+  const {body,ms}=await jfetch(base+'/api/v1/live?'+q.toString());
+  if(!body||!Array.isArray(body.candidates))throw new Error('The backend answer is not a candidate list. Check the URL and the API contract.');
+  const fetched=body.fetchedAt?((+body.fetchedAt>1e12)?+body.fetchedAt:(+body.fetchedAt)*1000):Date.now();
+  const diag=body.source==='opendota';
+  return {source:diag?'diagnostic':'backend',label:diag?'Backend → OpenDota /live (keyless diagnostic)':'Backend API',live:!diag,items:body.candidates.map(normCand),
+    latencyMs:typeof body.latencyMs==='number'?body.latencyMs:ms,fetchedAt:fetched,warning:body.warning||'',disclaimer:''};
+}
+async function replayLive(){
+  const {body}=await jfetch('tests/fixtures/live-replay.json?t='+Date.now());
+  if(!body||body.kind!=='replay-fixture'||!Array.isArray(body.candidates))throw new Error('The replay fixture is missing or malformed.');
+  return {source:'replay',label:'Replay fixture — TEST DATA, not live',live:false,items:body.candidates.map(normCand),
+    latencyMs:null,fetchedAt:null,warning:'',disclaimer:body.disclaimer||'Synthetic fixture for interface testing.'};
+}
+async function diagnosticLive(){
+  const {body,ms}=await jfetch(API+'/live');
+  if(!Array.isArray(body))throw new Error('OpenDota /live did not return a list.');
+  const items=body.filter(g=>Array.isArray(g.players)&&g.players.length).map(g=>normCand({
+    id:'od-'+g.match_id,matchId:g.match_id,serverSteamId:g.server_steam_id,
+    heroes:g.players.filter(p=>p.hero_id>0).map(p=>({heroId:p.hero_id,side:p.team===0?'R':p.team===1?'D':null})),
+    gameTime:g.game_time,radiantKills:g.radiant_score,direKills:g.dire_score,averageMmr:g.average_mmr,
+    updatedAt:g.last_update_time?(g.last_update_time*1000):null,source:'opendota'
+  }));
+  return {source:'diagnostic',label:'OpenDota /live — diagnostic scan',live:true,items,latencyMs:ms,fetchedAt:Date.now(),
+    warning:'Measured on 2026-12-12: this list carries event and tournament games, not ranked All Pick, and its rows freeze. Rows with fewer than ten heroes cannot match a full roster.',
+    disclaimer:''};
+}
+async function finderLoad(kind,opts){
+  const f=S.finder,quiet=!!(opts&&opts.quiet);
+  f.busy=kind;f.lastKind=kind;f.srcErr='';render();
+  try{
+    const r=kind==='backend'?await backendLive():kind==='replay'?await replayLive():await diagnosticLive();
+    f.candidates=r.items;f.fetched={source:r.source,label:r.label,live:r.live,latencyMs:r.latencyMs,fetchedAt:r.fetchedAt,warning:r.warning,disclaimer:r.disclaimer,count:r.items.length};
+    if(!r.items.length)f.srcErr='The source returned no candidates at all.';
+    else if(!quiet)toast(r.live?`${r.items.length} candidates from ${r.label}.`:`Replay fixture loaded: ${r.items.length} test candidates (not live).`);
+  }catch(e){f.srcErr=e.message||String(e);f.fetched=null}
+  f.busy='';render();
+  if(!quiet)finderPollSync();
+}
+function finderPollSync(){
+  if(LM.poll){clearInterval(LM.poll);LM.poll=null}
+  const sec=+S.finder.pollSec||0;
+  if(sec>0)LM.poll=setInterval(()=>{
+    if(S.tab!=='finder'||S.finder.busy||!S.finder.lastKind)return;
+    finderLoad(S.finder.lastKind,{quiet:true});
+  },sec*1000);
+}
+function layoutGrid(){return S.finder.layout==='grid'?{rows:2,cols:5}:{rows:1,cols:10}}
+function fingerprintRegion(img,sx,sy,sw,sh){
+  const c9=document.createElement('canvas');c9.width=9;c9.height=8;
+  const c4=document.createElement('canvas');c4.width=4;c4.height=4;
+  const g9=c9.getContext('2d',{willReadFrequently:true}),g4=c4.getContext('2d',{willReadFrequently:true});
+  g9.imageSmoothingEnabled=g4.imageSmoothingEnabled=true;
+  g9.imageSmoothingQuality=g4.imageSmoothingQuality='high';
+  sx=Math.max(0,Math.min(img.naturalWidth-1,sx));sy=Math.max(0,Math.min(img.naturalHeight-1,sy));
+  sw=Math.max(1,Math.min(img.naturalWidth-sx,sw));sh=Math.max(1,Math.min(img.naturalHeight-sy,sh));
+  g9.drawImage(img,sx,sy,sw,sh,0,0,9,8);
+  g4.drawImage(img,sx,sy,sw,sh,0,0,4,4);
+  const d9=g9.getImageData(0,0,9,8).data,d4=g4.getImageData(0,0,4,4).data;
+  const lum=(d,i)=>0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+  let bits=0n,n=0;
+  for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+    if(lum(d9,(y*9+x)*4)>lum(d9,(y*9+x+1)*4))bits|=(1n<<BigInt(n));
+    n++;
+  }
+  let sig='';
+  for(let i=0;i<16;i++)sig+=Math.round(lum(d4,i*4)).toString(16).padStart(2,'0');
+  return bits.toString(16).padStart(16,'0')+sig;
+}
+function matchPrints(pr){
+  const tpl=heroTemplates();if(!tpl)return [];
+  const out=[];
+  for(const id in tpl){
+    const t=tpl[id].t||[];
+    let s=0;
+    if(t[0])s=Math.max(s,Core.vision.fpScore(pr.sq,t[0]));
+    if(t[1])s=Math.max(s,Core.vision.fpScore(pr.full,t[1]));
+    if(t[2])s=Math.max(s,Core.vision.fpScore(pr.sq,t[2]));
+    if(s>0.2)out.push({id:+id,score:s});
+  }
+  out.sort((a,b)=>b.score-a.score);
+  return out.slice(0,6);
+}
+function recognizeFinder(){
+  const f=S.finder;f.err='';
+  if(!LM.img){f.err='Upload a 1xBet screenshot first.';render();return}
+  if(!heroTemplates()){f.err='The hero fingerprint file did not load. Reload the page while online once.';render();return}
+  let regions=[];
+  if(f.layout==='click'){
+    if((LM.clicks||[]).length<10){f.err=`Mark all ten portraits first (${(LM.clicks||[]).length} of 10).`;render();return}
+    regions=LM.clicks.slice(-10).map(c=>c.r);
+  }else{
+    if(!LM.rect||LM.rect.w<40||LM.rect.h<20){f.err='Drag a box around the roster first.';render();return}
+    const {rows,cols}=layoutGrid(),r=LM.rect,ins=Math.max(0,Math.min(0.2,(+f.inset||0)/100));
+    for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+      const cw=r.w/cols,ch=r.h/rows;
+      regions.push({x:r.x+col*cw+cw*ins,y:r.y+row*ch+ch*ins,w:cw*(1-2*ins),h:ch*(1-2*ins)});
+    }
+  }
+  f.slots=regions.map(r=>{
+    const side=Math.min(r.w,r.h);
+    const sq=fingerprintRegion(LM.img,r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side);
+    const full=fingerprintRegion(LM.img,r.x,r.y,r.w,r.h);
+    return {sq,full,alts:matchPrints({sq,full})};
+  });
+  const min=Math.max(0.3,Math.min(0.95,+f.confMin||0.66));
+  f.heroes=f.slots.map(s=>s.alts.length&&s.alts[0].score>=min?s.alts[0].id:null);
+  f.editSlot=-1;f.fq='';
+  autoRarestFinder();render();
+  const unknown=f.heroes.filter(x=>x===null).length;
+  const low=f.slots.filter(s=>!s.alts.length||s.alts[0].score<min).length;
+  toast(unknown?`${10-unknown}/10 recognized above ${pct(min)}; ${low} marked unknown. Correct them before trusting a match.`:'All ten portraits recognized above the confidence threshold.');
+}
+function drawFinderPreview(){
+  const cv=$('#lx-prev');if(!cv)return;
+  const wrap=$('#lx-wrap');if(wrap)wrap.style.display=LM.img?'':'none';
+  if(!LM.img)return;
+  const maxW=Math.min(696,Math.max(320,(cv.parentElement&&cv.parentElement.clientWidth)||680));
+  const scale=Math.min(1,maxW/LM.img.naturalWidth);
+  const w=Math.max(1,Math.round(LM.img.naturalWidth*scale)),h=Math.max(1,Math.round(LM.img.naturalHeight*scale));
+  cv.width=w;cv.height=h;LM.scale=scale;
+  const ctx=cv.getContext('2d');
+  ctx.drawImage(LM.img,0,0,w,h);
+  if(LM.rect){
+    ctx.strokeStyle='#e2b04a';ctx.lineWidth=2;ctx.setLineDash([5,3]);
+    ctx.strokeRect(LM.rect.x*scale,LM.rect.y*scale,LM.rect.w*scale,LM.rect.h*scale);ctx.setLineDash([]);
+    if(S.finder.layout!=='click'){
+      const {rows,cols}=layoutGrid(),cw=LM.rect.w/cols,ch=LM.rect.h/rows;
+      ctx.strokeStyle='rgba(226,176,74,.5)';ctx.lineWidth=1;
+      for(let row=0;row<rows;row++)for(let col=0;col<cols;col++)ctx.strokeRect((LM.rect.x+col*cw)*scale,(LM.rect.y+row*ch)*scale,cw*scale,ch*scale);
+    }
+  }
+  (LM.clicks||[]).forEach((c,i)=>{
+    ctx.strokeStyle='#58b88a';ctx.lineWidth=2;
+    const t=(S.finder.tile||64)*scale;
+    ctx.strokeRect(c.x*scale-t/2,c.y*scale-t/2,t,t);
+    ctx.fillStyle='#58b88a';ctx.font='bold 12px system-ui,sans-serif';
+    ctx.fillText(String(i+1),c.x*scale-t/2+3,c.y*scale-t/2+12);
+  });
+}
+function cvPoint(cv,ev){
+  const r=cv.getBoundingClientRect();
+  const w=LM.img?LM.img.naturalWidth:cv.width,h=LM.img?LM.img.naturalHeight:cv.height;
+  return {x:(ev.clientX-r.left)*w/Math.max(1,r.width),y:(ev.clientY-r.top)*h/Math.max(1,r.height)};
+}
+function bindFinderCanvas(){
+  const cv=$('#lx-prev');if(!cv)return;
+  let drag=null;
+  cv.onpointerdown=ev=>{
+    if(!LM.img||S.finder.layout==='click')return;
+    const p=cvPoint(cv,ev);drag={x:p.x,y:p.y};
+    LM.rect={x:p.x,y:p.y,w:0,h:0};
+    try{cv.setPointerCapture(ev.pointerId)}catch(e){}
+    drawFinderPreview();
+  };
+  cv.onpointermove=ev=>{
+    if(!drag)return;const p=cvPoint(cv,ev);
+    LM.rect={x:Math.min(drag.x,p.x),y:Math.min(drag.y,p.y),w:Math.abs(p.x-drag.x),h:Math.abs(p.y-drag.y)};
+    drawFinderPreview();
+  };
+  cv.onpointerup=()=>{
+    if(!drag)return;drag=null;
+    const s=LM.scale||1;
+    if(LM.rect&&(LM.rect.w*s<12||LM.rect.h*s<12))LM.rect=null;
+    const cap=$('#lx-cap');
+    if(cap)cap.textContent=LM.rect?`Selection ${Math.round(LM.rect.w)}×${Math.round(LM.rect.h)} px. Recognize when ready.`:'Drag a box around all ten hero portraits.';
+    drawFinderPreview();
+  };
+  cv.onpointercancel=()=>{drag=null};
+  cv.onclick=ev=>{
+    if(!LM.img||S.finder.layout!=='click')return;
+    const p=cvPoint(cv,ev),half=(S.finder.tile||64)/2;
+    LM.clicks=((LM.clicks||[]).concat([{x:p.x,y:p.y,r:{x:p.x-half,y:p.y-half,w:2*half,h:2*half}}])).slice(-10);
+    drawFinderPreview();
+    const cap=$('#lx-cap');if(cap)cap.textContent=`Marked ${LM.clicks.length} of 10 portraits.`;
+  };
+}
+function bindFinderDrop(){
+  const dz=$('#lx-drop');if(!dz)return;
+  dz.ondragover=ev=>{ev.preventDefault();dz.classList.add('over')};
+  dz.ondragleave=()=>dz.classList.remove('over');
+  dz.ondrop=ev=>{
+    ev.preventDefault();dz.classList.remove('over');
+    const file=ev.dataTransfer&&ev.dataTransfer.files&&ev.dataTransfer.files[0];
+    if(file)loadScreenshotFile(file);
+  };
+}
+function loadScreenshotFile(file){
+  const f=S.finder;
+  if(!file||!/^image\//.test(file.type||'')){f.err='That file is not an image.';render();return}
+  if(LM.url){try{URL.revokeObjectURL(LM.url)}catch(e){}}
+  const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{
+    LM.img=img;LM.url=url;LM.rect=null;LM.clicks=[];LM.rarity=null;LM.raritySig='';
+    f.heroes=[null,null,null,null,null,null,null,null,null,null];f.slots=[];f.editSlot=-1;f.fq='';f.err='';
+    autoRarestFinder();render();
+    toast('Screenshot loaded in this browser. Drag a box around the roster, then recognize.');
+  };
+  img.onerror=()=>{f.err='That image could not be read.';render()};
+  img.src=url;
+}
+function confirmFinderCandidate(idx){
+  const f=S.finder,c=f.candidates[idx];if(!c)return;
+  const heroes=Core.match.candHeroes(c),obs=finderObs();
+  if(heroes.length!==10){toast(`Cannot confirm: the source lists ${heroes.length} of 10 heroes.`);render();return}
+  if(obs.heroes.length!==10){toast(`Cannot confirm: pick all ten heroes in the Live tab first (${obs.heroes.length}/10).`);render();return}
+  const part=Core.match.scoreCandidate(obs,c,{});
+  if(part.filtered){toast('Cannot confirm: the candidate is outside the current game-time range.');render();return}
+  if(!part.parts.sidesKnown){toast('Cannot confirm: candidate side assignments are unknown.');render();return}
+  if(part.parts.matched!==10){toast(`Cannot confirm: only ${part.parts.matched}/10 side matches. Compare on 1xBet.`);render();return}
+  const rank=finderRank(),hit=rank.items.find(x=>x.cand===c);
+  if(!hit){toast('Cannot confirm: the candidate is not in the current ranked list.');render();return}
+  f.confirmed.unshift({id:'c'+Date.now(),matchId:c.matchId,serverSteamId:c.serverSteamId,heroes:c.heroes,
+    gameTime:c.gameTime,radiantKills:c.radiantKills,direKills:c.direKills,averageMmr:c.averageMmr,
+    score:+hit.score.toFixed(3),source:f.fetched?f.fetched.source:'',ts:Math.floor(Date.now()/1000),snapshots:[]});
+  saveFinder();toast('Match confirmed. The draft can be loaded into the Live tab.');render();
+}
+function loadConfirmedToLive(it){
+  const hs=it.heroes||[];
+  const R=hs.filter(h=>h.side==='R').map(h=>h.heroId),D=hs.filter(h=>h.side==='D').map(h=>h.heroId);
+  const all=hs.map(h=>h.heroId);
+  const r=R.length===5?R:all.slice(0,5),d=D.length===5?D:all.slice(5,10);
+  S.boards.R=[r[0]||null,r[1]||null,r[2]||null,r[3]||null,r[4]||null];
+  S.boards.D=[d[0]||null,d[1]||null,d[2]||null,d[3]||null,d[4]||null];
+  S.live={team:'R',slot:0};
+  setTab('live');toast('Draft loaded from the confirmed match.');
+}
+async function takeSnapshot(it){
+  const f=S.finder;
+  if(!S.set.apiBase){f.snapMsg='Snapshots need the backend URL; the Steam key must stay on the server.';render();return}
+  if(!it.serverSteamId){f.snapMsg='This match has no server id, so the detail endpoint cannot be called.';render();return}
+  f.busy='snap';f.snapMsg='';render();
+  try{
+    const base=S.set.apiBase.trim().replace(/\/$/,'');
+    const {body}=await jfetch(base+'/api/v1/detail/'+encodeURIComponent(it.serverSteamId));
+    if(!body||!body.snapshot)throw new Error('the backend returned no snapshot');
+    const s=body.snapshot;
+    it.snapshots=it.snapshots||[];
+    it.snapshots.push({at:Date.now(),gameTime:s.gameTime,radiantKills:s.radiantKills,direKills:s.direKills,netWorth:s.netWorth,heroes:s.heroes});
+    it.snapshots=it.snapshots.slice(-120);
+    saveFinder();f.snapMsg='Snapshot saved at '+new Date().toLocaleTimeString()+'.';
+  }catch(e){f.snapMsg='Snapshot failed: '+(e.message||e)}
+  f.busy='';render();
+}
+function liveTestHTML(){
   const R=liveReport(),running=!!LT.run;
   let body='';
   if(R){
@@ -946,14 +1547,234 @@ function renderFinder(){
     <button class="btn" data-act="lt-copy">Copy the full report</button>
     <p class="note">Paste the report into the chat with Claude. Player names are left out of it.</p>`;
   }
-  el.innerHTML=`<h2 style="margin-top:14px">Live Match Finder</h2>
-    <div class="card"><h3>Step 1: test the live data source</h3>
-      <p class="note" style="margin-top:0">This polls OpenDota's list of live games (built from Valve's top live games) every ${LT.every} seconds and checks what it really contains. Matching against 1xBet comes after this test.</p>
+  return `<div class="card"><h3>OpenDota live-data test (diagnostic)</h3>
+      <p class="note" style="margin-top:0">This polls OpenDota's list of live games (built from Valve's top live games) every ${LT.every} seconds and checks what it really contains. It is independent of the identifier above.</p>
       ${running?`<progress id="lt-prog" max="1" value="${(Date.now()-LT.started)/(LT.dur*1000)}"></progress><p class="note">Poll ${LT.polls.length}, keep this screen open.</p><button class="btn danger" data-act="lt-stop">Stop the test</button>`
       :`<label class="f" for="lt-dur">Test length</label><select class="f" id="lt-dur">${[[120,'2 minutes'],[300,'5 minutes'],[600,'10 minutes']].map(([v,l])=>`<option value="${v}" ${LT.dur===v?'selected':''}>${l}</option>`).join('')}</select>
         <button class="btn" data-act="lt-run">${R?'Run the test again':'Run the test'}</button>`}
       ${LT.err.length?`<p class="note neg">${esc(LT.err[LT.err.length-1])}${LT.err.length>1?` (${LT.err.length} errors)`:''}</p>`:''}
     </div>${body}`;
+}
+function finderSourceLine(){
+  const s=S.finder.fetched;if(!s)return '';
+  const kind=s.source==='replay'?'test':s.source==='diagnostic'?'diag':'live';
+  const word=kind==='live'?'LIVE API':kind==='test'?'TEST DATA':'DIAGNOSTIC';
+  return `<p class="note">Source <span class="badge ${kind}">${word}</span> ${esc(s.label)} — ${s.fetchedAt?('fetched '+new Date(s.fetchedAt).toLocaleTimeString()):'static file'}${s.latencyMs!=null?`, round trip ${s.latencyMs} ms`:''}, ${s.count} candidate${s.count===1?'':'s'}.</p>
+    ${s.warning?`<p class="lx-warn">${esc(s.warning)}</p>`:''}${s.disclaimer?`<p class="lx-warn">${esc(s.disclaimer)}</p>`:''}`;
+}
+function finderSourceHTML(){
+  const f=S.finder;
+  return `<div class="card"><h3>Candidates source</h3>
+    <label class="f" for="apiBase">Backend API base URL (the Steam key stays on the server)</label>
+    <input class="f" id="apiBase" value="${esc(S.set.apiBase)}" placeholder="https://api.example.com" autocomplete="off">
+    <div class="lx-row" style="margin-top:8px">
+      <div><label class="f" for="pollSec">Auto-refresh</label><select class="f" id="pollSec">
+        ${[[0,'Off'],[15,'Every 15 s'],[30,'Every 30 s'],[60,'Every 60 s']].map(([v,l])=>`<option value="${v}" ${(+f.pollSec||0)===v?'selected':''}>${l}</option>`).join('')}
+      </select></div>
+    </div>
+    <div class="src" style="margin-top:8px">
+      <button data-act="lm-load" data-kind="backend" ${f.busy?'disabled':''}>Fetch live candidates</button>
+      <button data-act="lm-load" data-kind="replay" ${f.busy?'disabled':''}>Load replay fixture (test)</button>
+      <button data-act="lm-load" data-kind="diagnostic" ${f.busy?'disabled':''}>OpenDota diagnostic scan</button>
+      ${f.candidates.length?`<button data-act="lm-refresh" ${f.busy?'disabled':''}>Refresh now</button>`:''}
+    </div>
+    <p class="note">The replay fixture is static test data and is never shown as live. The diagnostic scan uses OpenDota's top-live mirror, which carried no ranked All Pick games and froze; it exists to exercise the pipeline with real API shapes.</p>
+    <p class="note">Freshness is the source's own update time when present; a frozen or missing timestamp is shown as stale or unknown, never as live.</p>
+    ${finderSourceLine()}${f.srcErr?`<p class="lx-err">${esc(f.srcErr)}</p>`:''}
+  </div>`;
+}
+function finderScreenshotHTML(){
+  const f=S.finder;
+  const cap=!LM.img?'No screenshot loaded.':(f.mark==='timer'?'Drag a box around the match timer.':f.mark==='score'?'Drag a box around the two kill scores.':(f.layout==='click'?`Marked ${(LM.clicks||[]).length} of 10 portraits.`:(LM.rect?`Roster area ${Math.round(LM.rect.w)}×${Math.round(LM.rect.h)} px.`:'Drag a box around all ten hero portraits.')));
+  return `<div class="card"><h3>1xBet screenshot <span class="badge test">stays in this browser</span></h3>
+    <div id="lx-drop">Drop an image here, paste from the clipboard, or <label for="lm-file" style="text-decoration:underline">choose a file</label>. Nothing is uploaded.</div>
+    <input id="lm-file" type="file" accept="image/*" hidden>
+    <div class="src" style="margin-top:10px">
+      <button data-act="lm-mark" data-mark="roster" class="${f.mark==='roster'?'on':''}">Crop roster</button>
+      <button data-act="lm-mark" data-mark="timer" class="${f.mark==='timer'?'on':''}">Timer box</button>
+      <button data-act="lm-mark" data-mark="score" class="${f.mark==='score'?'on':''}">Score box</button>
+    </div>
+    <div class="lx-row" style="margin-top:8px">
+      <div><label class="f" for="layout">Portrait layout</label><select class="f" id="layout">
+        <option value="row10" ${f.layout==='row10'?'selected':''}>One row of ten</option>
+        <option value="grid" ${f.layout==='grid'?'selected':''}>Two rows of five</option>
+        <option value="click" ${f.layout==='click'?'selected':''}>Mark each portrait</option></select></div>
+      <div><label class="f" for="tile">Tap size (image px)</label><input class="f" id="tile" inputmode="numeric" value="${esc(String(f.tile))}"></div>
+      <div><label class="f" for="inset">Crop inset (%)</label><input class="f" id="inset" inputmode="numeric" value="${esc(String(f.inset))}"></div>
+      <div><label class="f" for="confMin">Hero confidence floor (%)</label><input class="f" id="confMin" inputmode="numeric" value="${Math.round((+f.confMin||0.66)*100)}"></div>
+    </div>
+    <div id="lx-wrap" style="${LM.img?'':'display:none'}"><canvas id="lx-prev" aria-label="Screenshot with the roster, timer and score areas"></canvas></div>
+    <p class="note" id="lx-cap">${esc(cap)}</p>
+    <label class="f"><input type="checkbox" id="autoCrop" ${f.autoCrop!==false?'checked':''}> Apply the saved roster area automatically to new screenshots</label>
+    ${LM.rosterPct?'<p class="note">A saved roster area is stored as percentages, so it follows different screen sizes and scales. Adjust it if the layout moved.</p>':''}
+    <button class="btn" data-act="lm-recognize" ${LM.img?'':'disabled'}>Recognize the ten portraits</button>
+    <button class="btn ghost" data-act="lm-crop-reset">Reset saved crop areas</button>
+    <button class="btn ghost" data-act="lm-clear">Clear the screenshot and picks</button>
+    ${f.err?`<p class="lx-err">${esc(f.err)}</p>`:''}
+  </div>`;
+}
+function finderSlotsHTML(){
+  const f=S.finder,counts={};
+  f.heroes.forEach(h=>{if(h!==null)counts[h]=(counts[h]||0)+1});
+  const floor=+f.confMin||0.66;
+  return `<div class="slots">${f.heroes.map((id,i)=>{
+    const s=f.slots[i],alt=s&&s.alts&&s.alts[0]?s.alts[0]:null;
+    const dup=id!==null&&counts[id]>1,low=!!alt&&alt.score<floor;
+    let inner;
+    if(id!==null)inner=`${heroImg(id)}<b>${esc(heroLabel(id))}</b><span class="sc">${alt?pct(alt.score,0):'manual'}</span>`;
+    else if(alt)inner=`<span style="display:block;aspect-ratio:1"></span><b>Unknown</b><span class="sc">best ${pct(alt.score,0)}</span>`;
+    else inner=`<span style="display:block;aspect-ratio:1"></span><b>Unknown</b><span class="sc">tap</span>`;
+    return `<button class="slot-h ${id===null?'wait':''} ${low||dup?'low':''}" data-act="lm-slot" data-slot="${i}" title="${esc(id!==null?heroLabel(id):'Unknown: choose a hero')}${dup?', duplicate pick':''}">${inner}</button>`;
+  }).join('')}</div>`;
+}
+function finderPickerHTML(){
+  const f=S.finder,i=f.editSlot;if(i<0)return '';
+  const alts=(f.slots[i]&&f.slots[i].alts)||[];
+  const q=f.fq.trim().toLowerCase(),seen=new Set();
+  const rec=alts.filter(a=>!seen.has(a.id)&&seen.add(a.id)).map(a=>({id:a.id,score:a.score}));
+  const rest=Object.keys(heroTemplates()||{}).map(Number).filter(id=>!seen.has(id))
+    .map(id=>({id,name:heroLabel(id),score:null})).sort((a,b)=>a.name.localeCompare(b.name));
+  const rows=rec.map(x=>({id:x.id,name:heroLabel(x.id),score:x.score})).concat(rest)
+    .filter(x=>!q||x.name.toLowerCase().includes(q)).slice(0,80);
+  return `<div class="card" style="background:var(--raised)"><h3>Choose the hero for slot ${i+1}</h3>
+    <input class="f" id="lm-q" value="${esc(f.fq)}" placeholder="Search heroes" aria-label="Search heroes">
+    <div class="picklist">${rows.map(x=>`<button data-act="lm-hero" data-hero="${x.id}">${esc(x.name)}${x.score!=null?` <span style="color:var(--muted)">${pct(x.score,0)}</span>`:''}</button>`).join('')||'<button disabled>No hero matches that search</button>'}</div>
+    <button class="btn ghost" data-act="lm-slot-clear">Leave this slot empty</button>
+    <button class="btn ghost" data-act="lm-slot-close">Close</button>
+  </div>`;
+}
+function finderObsHTML(){
+  const f=S.finder;
+  const R=ids(S.boards.R),D=ids(S.boards.D),n=R.length+D.length;
+  const team=(label,arr,color)=>`<div class="draft-team"><b style="color:${color}">${label}</b>${arr.length?arr.map(id=>`<span title="${esc(heroLabel(id))}">${heroImg(id)}</span>`).join(''):'<span style="width:auto;color:var(--muted);font-size:13px">no picks</span>'}</div>`;
+  return `<div class="card"><h3>Draft from the Live tab <span class="badge ${n===10?'live':'diag'}">${n}/10 picked</span></h3>
+    ${team('Radiant',R,'var(--radiant)')}${team('Dire',D,'var(--dire)')}
+    ${n<10?`<p class="note">Pick ${10-n} more hero${10-n===1?'':'es'} in the Live tab. Matching compares your Radiant picks with the candidate's Radiant side and your Dire picks with its Dire side.</p>`:'<p class="note">All ten picks are in. Matching is side-aware: Radiant vs Radiant, Dire vs Dire. Partial matches are allowed and ranked by matching-hero count.</p>'}
+    <button class="btn ghost" data-act="lm-draft-edit">Edit the draft in the Live tab</button>
+    <div class="lx-row" style="margin-top:10px">
+      <div><label class="f" for="timeFrom">Game time from (mm:ss)</label><input class="f" id="timeFrom" value="${esc(f.obs.timeFrom)}" inputmode="numeric" placeholder="00:00"></div>
+      <div><label class="f" for="timeTo">Game time to (mm:ss)</label><input class="f" id="timeTo" value="${esc(f.obs.timeTo)}" inputmode="numeric" placeholder="10:00"></div>
+    </div>
+    <p class="note">The range is optional and inclusive. Candidates without a reported time are excluded while a range is set.</p>
+    <button class="btn ghost" data-act="lm-picks" ${f.busy==='picks'?'disabled':''}>${S.heroes.length?'Refresh':'Load'} hero list (OpenDota, keyless)</button>
+  </div>`;
+}
+function highestPlayerMmr(c){
+  const vals=((c&&c.players)||[]).map(p=>+p.mmr).filter(v=>Number.isFinite(v));
+  if(vals.length)return Math.max(...vals);
+  const v=+(c&&c.bestPlayerMmr);
+  return Number.isFinite(v)?v:null;
+}
+function finderQuickHTML(){
+  const f=S.finder,R=ids(S.boards.R),D=ids(S.boards.D),n=R.length+D.length,obs=finderObs();
+  const rangeSet=obs.timeFrom!==null||obs.timeTo!==null;
+  let body='';
+  if(n<10)body=`<p class="note">Pick all ten heroes in the Live tab (${n}/10).</p>`;
+  else if(!f.candidates.length)body='<p class="note">Load a candidate source below; the lookup only searches candidates already collected.</p>';
+  else{
+    const rank=finderRank();
+    if(!rank.items.length){
+      const drops=[['time',rank.drop.time],['timeUnknown',rank.drop.timeUnknown],['noHero',rank.drop.noHero]].filter(x=>x[1]).map(x=>`${x[1]} ${x[0]==='time'?'outside the range':x[0]==='timeUnknown'?'without a time':'without a matching hero'}`).join(', ');
+      body=`<p class="note">No candidate has a matching hero${rangeSet?' inside the range':''}.${drops?` Excluded: ${drops}.`:''}</p>`;
+    }else{
+      const top=rank.items[0],p=top.parts,c=top.cand,fresh=freshness(c);
+      const ties=rank.items.filter(it=>it.rankHero===top.rankHero);
+      const full=rank.label==='full';
+      const counts=p.sidesKnown?`Radiant ${p.rMatched}/5 · Dire ${p.dMatched}/5`:`set overlap ${p.overlapAll}/10 · sides unknown`;
+      body=`<div class="stat"><div><b>${esc(String(c.matchId||c.id))}</b><span>match ID</span></div><div><b>${c.gameTime!=null?fmtT(c.gameTime):'n/a'}</b><span>game time</span></div><div><b>${full?'10/10':`${p.matched}/10`}</b><span>${p.sidesKnown?'side matches':'set match'}</span></div></div>
+      <div class="kv">${counts}${p.cross?` · wrong side ${p.cross}`:''}${p.candCount<10?` · source roster ${p.candCount}/10`:''}</div>
+      <p class="note">${full?'Full 10/10 side match. Compare it on 1xBet; confirmation is manual.':'Partial candidate — not verified. Compare it on 1xBet; only a 10/10 side match can be confirmed.'}${p.candCount<10?' The source roster is incomplete.':''}${!p.sidesKnown?' Side assignments are unknown; the count is set-based.':''}</p>
+      ${ties.length>1?`<p class="lx-warn">${ties.length} candidates share the top count (${ties.map(it=>esc(String(it.cand.matchId||it.cand.id))).join(', ')}). Compare them on 1xBet; the app will not guess.</p>`:''}
+      <p class="note">Source: ${esc(f.fetched?f.fetched.label:'unknown')} · ${fresh.label}${rangeSet?` · range ${obs.timeFrom!==null?fmtT(obs.timeFrom):'0:00'}–${obs.timeTo!==null?fmtT(obs.timeTo):'open'}`:''}</p>`;
+    }
+  }
+  return `<div class="card"><h3>Best candidate</h3>${body}</div>`;
+}
+function freshness(c){
+  if(c.updatedAt==null)return {cls:'',label:'freshness unknown'};
+  const ms=+c.updatedAt,t=ms>1e12?ms:ms*1000,age=Math.max(0,Math.round((Date.now()-t)/1000));
+  const fmt=age<120?age+' s':age<7200?Math.round(age/60)+' min':(age/3600).toFixed(1)+' h';
+  if(age<=60)return {cls:'ok',label:'fresh, '+fmt+' old'};
+  if(age<=300)return {cls:'',label:'aging, '+fmt+' old'};
+  return {cls:'no',label:'stale, '+fmt+' old'};
+}
+function finderCandsHTML(rank){
+  const f=S.finder;
+  if(!f.candidates.length)return `<h2>Candidates</h2><div class="empty"><b>No candidates loaded.</b> Fetch live candidates from the backend, or load the replay fixture to test the interface. The identifier never invents candidates.</div>`;
+  const obsNow=finderObs(),fullDraft=obsNow.heroes.length===10;
+  const R=new Set(obsNow.sides?obsNow.sides.R:[]),D=new Set(obsNow.sides?obsNow.sides.D:[]);
+  const reasonText={time:'outside the game-time range',timeUnknown:'game time unavailable',rarest:'rarest hero absent',mmr:'below the minimum MMR',incomplete:'incomplete roster',noHero:'no side-matching hero'};
+  const heroClass=(h,sidesKnown)=>{
+    const inR=R.has(h.heroId),inD=D.has(h.heroId);
+    const side=h.side==='R'?'r':h.side==='D'?'d':'q';
+    if(!sidesKnown)return side+(inR||inD?' hit':' miss');
+    if(h.side==='R'&&inR)return side+' hit';
+    if(h.side==='D'&&inD)return side+' hit';
+    if(inR||inD)return side+' wrong';
+    return side+' miss';
+  };
+  const card=(c,it,reason,extra)=>{
+    const i=f.candidates.indexOf(c),hs=c.heroes||[],fresh=freshness(c);
+    const strip=hs.length?`<div class="hp">${hs.map(h=>`<span class="${heroClass(h,it?it.parts.sidesKnown:true)}">${heroImg(h.heroId)}</span>`).join('')}</div>`:'<p class="note" style="margin-top:0">The source listed no hero IDs for this game.</p>';
+    const isFull=!!(it&&it.parts.obsCount===10&&it.parts.candCount===10&&it.parts.sidesKnown&&it.parts.matched===10);
+    const hits=it?it.rankHero:0;
+    const tag=reason?`<span class="badge diag">filtered out</span>`:`<span class="badge ${isFull?'live':'src'}">${isFull?'10/10 full match':it?`${hits}/10 match`:'candidate'}</span>`;
+    let body;
+    if(it){
+      const p=it.parts;
+      const bits=[p.sidesKnown?`Radiant ${p.rMatched}/5`:`set overlap ${p.overlapAll}/10`,p.sidesKnown?`Dire ${p.dMatched}/5`:'sides unknown'];
+      if(p.sidesKnown)bits.push(`total ${p.matched}/10`);
+      if(p.cross)bits.push(`wrong side ${p.cross}`);
+      if(p.candCount<10)bits.push(`source roster ${p.candCount}/10`);
+      body=`<div class="bar ${isFull?'strong':''}"><i style="width:${(100*hits/10).toFixed(0)}%"></i></div><div class="kv">${bits.join(' · ')}</div>`;
+    }else{
+      body=`<p class="note" style="margin-top:0">Excluded: ${reasonText[reason]||reason}${reason==='incomplete'&&extra!=null?` (${extra}/10 heroes)`:''}.</p>`;
+    }
+    const canConfirm=isFull&&fullDraft;
+    return `<div class="cand ${isFull?'strong':''}"><h3>${esc(String(c.matchId||c.id))} ${tag}</h3>${strip}${body}
+      <div class="kv">Time <b>${c.gameTime!=null?fmtT(c.gameTime):'n/a'}</b> · source score <b>${c.radiantKills!=null&&c.direKills!=null?`${c.radiantKills} - ${c.direKills}`:'n/a'}</b></div>
+      <div class="kv">Server <b>${esc(c.serverSteamId||'n/a')}</b> · <span class="tag ${fresh.cls}">${fresh.label}</span>${f.fetched&&f.fetched.latencyMs!=null?` · round trip ${f.fetched.latencyMs} ms`:''}</div>
+      ${canConfirm?`<button class="btn" data-act="lm-confirm" data-ci="${i}">Confirm this match</button>`:isFull?`<p class="note">Cannot confirm: pick all ten heroes in the Live tab first.</p>`:`<p class="note">Partial candidate${hs.length<10?` (source has ${hs.length}/10 heroes)`:''}. Compare on 1xBet; only a full 10/10 side match can be confirmed.</p>`}</div>`;
+  };
+  let h=`<h2>Candidates <span style="color:var(--muted);font:400 13px var(--body)">${rank.count} from the source</span></h2>`;
+  if(rank.ambiguous)h+=`<p class="lx-warn">Multiple candidates share the top side-match count. Compare them on 1xBet; the app will not guess.</p>`;
+  h+=rank.items.map(it=>card(it.cand,it)).join('');
+  if(!rank.items.length&&f.candidates.length){
+    const drops=[['noHero',rank.drop.noHero],['time',rank.drop.time],['timeUnknown',rank.drop.timeUnknown],['incomplete',rank.drop.incomplete]].filter(x=>x[1]).map(x=>`${x[1]} ${reasonText[x[0]]}`).join(', ');
+    h+=`<div class="empty"><b>No candidate has a matching hero.</b>${drops?` Excluded: ${drops}.`:''}</div>`;
+  }
+  if(rank.excluded.length)h+=`<details class="card"><summary>${rank.excluded.length} filtered out (tap to inspect)</summary>${rank.excluded.map(x=>card(x.cand,null,x.reason,x.count)).join('')}</details>`;
+  const range=obsNow.timeFrom!==null||obsNow.timeTo!==null;
+  if(range)h+=`<p class="note">Game-time range: ${obsNow.timeFrom!==null?fmtT(obsNow.timeFrom):'0:00'} to ${obsNow.timeTo!==null?fmtT(obsNow.timeTo):'open'}; candidates without a reported time are excluded.</p>`;
+  h+=`<p class="note">Ranked by side-matching heroes: your Radiant picks vs the candidate's Radiant side, your Dire vs Dire. Any candidate with at least one match is shown; 10/10 is strongest. Partial or incomplete candidates are labelled and cannot be confirmed.${range?' The game-time range is a filter.':''} Average MMR is not used.</p>`;
+  return h;
+}
+function finderConfirmedHTML(){
+  const f=S.finder,list=(f.confirmed||[]).filter(x=>Array.isArray(x.heroes)&&x.heroes.length===10);
+  let h=`<h2>Confirmed matches <span style="color:var(--muted);font:400 13px var(--body)">${list.length}</span></h2>`;
+  if(f.snapMsg)h+=`<p class="note">${esc(f.snapMsg)}</p>`;
+  if(!list.length)return h+`<div class="empty"><b>Nothing confirmed yet.</b> When a candidate is the right game, confirm it: the match ID is saved and the draft can be sent to the Live tab.</div>`;
+  return h+list.map((it,i)=>{
+    const hs=it.heroes||[];
+    const strip=`<div class="hp">${hs.map(x=>`<span class="${x.side==='R'?'r':x.side==='D'?'d':'q'}">${heroImg(x.heroId)}</span>`).join('')}</div>`;
+    const last=it.snapshots&&it.snapshots.length?it.snapshots[it.snapshots.length-1]:null;
+    return `<div class="cand"><h3>${esc(String(it.matchId||'unknown'))} <span class="badge live">confirmed</span></h3>${strip}
+      <div class="kv">Saved ${new Date(it.ts*1000).toLocaleString()} · confidence <b>${it.score!=null?pct(it.score,1):'n/a'}</b></div>
+      ${last?`<div class="kv">Snapshot ${new Date(last.at).toLocaleTimeString()}: <b>${fmtT(last.gameTime)}</b>, kills <b>${last.radiantKills} - ${last.direKills}</b>${last.netWorth?`, net worth ${Number(last.netWorth).toLocaleString()}`:''}</div>`:'<p class="note">No snapshots yet.</p>'}
+      <button class="btn" data-act="lm-load-match" data-ci="${i}">Load this draft into the Live tab</button>
+      <button class="btn ghost" data-act="lm-snap" data-ci="${i}">Take a live snapshot</button>
+      <button class="btn danger" data-act="lm-del" data-ci="${i}">Remove this match</button></div>`;
+  }).join('');
+}
+function renderFinder(){
+  const el=$('#t-finder');if(!el)return;
+  const f=S.finder,sig=draftHeroes().join(',');
+  if(!LM.rarity||LM.raritySig!==sig)autoRarestFinder();
+  const rank=finderRank();
+  el.innerHTML=`<h2 style="margin-top:14px">Live Match Finder <span class="badge src">v${APP_VERSION}</span></h2>
+    ${finderObsHTML()}${finderQuickHTML()}${finderSourceHTML()}${finderProvidersHTML()}${finderCandsHTML(rank)}${finderConfirmedHTML()}
+    <details class="card"><summary>Live-data test (diagnostic)</summary>${liveTestHTML()}</details>`;
+  if(!LM.poll&&(+f.pollSec||0)>0)finderPollSync();
 }
 function renderData(){
   const el=$('#t-data'),s=S.set,m=S.meta,sy=S.sync;
@@ -1021,7 +1842,9 @@ function render(){
   document.querySelectorAll('section.tab').forEach(x=>{if(x.id!=='t-'+S.tab)x.innerHTML=''});
   ({live:renderLive,kills:renderKills,insights:renderInsights,log:renderLog,finder:renderFinder,data:renderData})[S.tab]();
 }
-function setTab(t){S.tab=t;S.q='';document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+t));
+function setTab(t){
+  if(t!=='finder'&&LM.poll){clearInterval(LM.poll);LM.poll=null}
+  S.tab=t;S.q='';document.querySelectorAll('section.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+t));
   document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));render();window.scrollTo(0,0)}
 
 /* ---------- OpenDota ---------- */
@@ -1064,7 +1887,7 @@ async function sync(){
   try{
     const hs=await api('/heroStats');
     if(!Array.isArray(hs)||!hs.length)throw new Error('OpenDota returned no hero list.');
-    setHeroes(hs.map(h=>({id:h.id,name:h.localized_name,roles:h.roles||[],picks:[3,4,5,6,7,8].map(t=>h[t+'_pick']),wins:[3,4,5,6,7,8].map(t=>h[t+'_win'])})));
+    setHeroes(hs.map(h=>({id:h.id,name:h.localized_name,roles:h.roles||[],icon:h.icon||'',img:h.img||'',picks:[3,4,5,6,7,8].map(t=>h[t+'_pick']),wins:[3,4,5,6,7,8].map(t=>h[t+'_win'])})));
     await DB.set('heroes',S.heroes);
     await sleep(delay);
     const pl=await api('/constants/patch');
@@ -1179,26 +2002,75 @@ document.addEventListener('click',ev=>{
   else if(a==='lt-copy'){const R=liveReport();if(!R)return;navigator.clipboard.writeText(reportText(R)).then(()=>toast('Report copied. Paste it into the chat.'),()=>toast('Copy was blocked by the browser.'))}
   else if(a==='stop'){S.stop=true;setSync(S.sync.frac,'Stopping after the current request')}
   else if(a==='retrain'){toast('Training');setTimeout(()=>{const ok=retrain();toast(ok?'Models retrained.':'Not enough matches to train.');render()},40)}
-  else if(a==='export'){const blob=new Blob([JSON.stringify({v:2,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
+  else if(a==='export'){const blob=new Blob([JSON.stringify({v:2,heroes:S.heroes,matches:S.matches,log:S.log,meta:S.meta,confirmed:S.finder.confirmed,pickStats:S.pickStats,set:Object.assign({},S.set,{key:''})})],{type:'application/json'});
     const u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download='dota-draft-lab-backup.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
   else if(a==='wipe'){if(t.dataset.sure){S.matches=[];S.model=null;DB.set('matches',[]);DB.set('model',null);toast('Stored matches deleted. Saved predictions were kept.');render()}
     else{t.dataset.sure='1';t.textContent='Tap again to delete all matches'}}
+  else if(a==='lm-load'){finderLoad(t.dataset.kind)}
+  else if(a==='lm-refresh'){finderLoad(S.finder.lastKind||'replay')}
+  else if(a==='lm-draft-edit'){setTab('live')}
+  else if(a==='lm-draft-clear'){S.boards.R.fill(null);S.boards.D.fill(null);S.live={team:'R',slot:0};LM.raritySig='';autoRarestFinder();render()}
+  else if(a==='lm-recognize'){recognizeFinder()}
+  else if(a==='lm-clear'){
+    if(LM.url){try{URL.revokeObjectURL(LM.url)}catch(e){}}
+    LM.img=null;LM.url=null;LM.rect=null;LM.clicks=[];LM.rarity=null;LM.raritySig='';
+    S.finder.heroes=[null,null,null,null,null,null,null,null,null,null];S.finder.slots=[];S.finder.candidates=[];
+    S.finder.fetched=null;S.finder.editSlot=-1;S.finder.fq='';S.finder.err='';S.finder.srcErr='';S.finder.rarestId=null;render()}
+  else if(a==='lm-slot'){S.finder.editSlot=+t.dataset.slot;S.finder.fq='';render()}
+  else if(a==='lm-slot-close'){S.finder.editSlot=-1;S.finder.fq='';render()}
+  else if(a==='lm-slot-clear'){S.finder.heroes[S.finder.editSlot]=null;S.finder.editSlot=-1;autoRarestFinder();render()}
+  else if(a==='lm-hero'){S.finder.heroes[S.finder.editSlot]=+t.dataset.hero;S.finder.editSlot=-1;autoRarestFinder();render()}
+  else if(a==='lm-rarest'){S.finder.rarestAuto=false;S.finder.rarestId=+t.dataset.hero;render()}
+  else if(a==='lm-rarest-auto'){S.finder.rarestAuto=true;autoRarestFinder();render()}
+  else if(a==='lm-picks'){fetchPickRates()}
+  else if(a==='load-heroes'){fetchPickRates()}
+  else if(a==='lm-confirm'){confirmFinderCandidate(+t.dataset.ci)}
+  else if(a==='lm-load-match'){const it=S.finder.confirmed[+t.dataset.ci];if(it)loadConfirmedToLive(it)}
+  else if(a==='lm-snap'){const it=S.finder.confirmed[+t.dataset.ci];if(it)takeSnapshot(it)}
+  else if(a==='lm-del'){const i=+t.dataset.ci;
+    if(t.dataset.sure){S.finder.confirmed.splice(i,1);saveFinder();render()}
+    else{t.dataset.sure='1';t.textContent='Tap again to remove'}}
 });
 document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.classList&&ev.target.classList.contains('slot')){ev.preventDefault();ev.target.click()}});
 document.addEventListener('input',ev=>{
   const id=ev.target.id;
   if(id==='q'){S.q=ev.target.value;const pos=ev.target.selectionStart;render();const q=$('#q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
+  else if(id==='lm-q'){S.finder.fq=ev.target.value;const pos=ev.target.selectionStart;renderFinder();const q=$('#lm-q');if(q){q.focus();try{q.setSelectionRange(pos,pos)}catch(e){}}}
+});
+document.addEventListener('paste',ev=>{
+  if(S.tab!=='finder')return;
+  const items=ev.clipboardData&&ev.clipboardData.items;if(!items)return;
+  for(const it of items){
+    if(it.type&&it.type.indexOf('image')===0){const f=it.getAsFile();if(f){ev.preventDefault();loadScreenshotFile(f);break}}
+  }
 });
 document.addEventListener('change',ev=>{
   const id=ev.target.id,v=ev.target.value;
   if(id==='key'){S.set.key=v.trim();saveSet()}
   else if(['pages','details','span','half','line'].includes(id)){const n=parseInt(v,10);if(n>=0){S.set[id]=n;saveSet();if(id==='line'&&S.model)retrain();renderData()}}
   else if(id==='bal'){S.set.balDate=v;saveSet()}
+  else if(id==='apiBase'){S.set.apiBase=v.trim();saveSet()}
+  else if(id==='minMmr'){const n=parseInt(v,10);if(n>=0){S.set.minMmr=n;saveSet();render()}}
+  else if(id==='maxDelta'){const n=parseInt(v,10);if(n>=30){S.set.maxDelta=n;saveSet();render()}}
+  else if(id==='reqRarest'){S.set.requireRarest=!!ev.target.checked;saveSet();render()}
+  else if(id==='sideFirst'){S.finder.sideFirst=!!ev.target.checked;render()}
+  else if(id==='fullOnly'){S.finder.fullOnly=!!ev.target.checked;render()}
+  else if(id==='pollSec'){S.finder.pollSec=parseInt(v,10)||0;finderPollSync();render()}
+  else if(id==='layout'){S.finder.layout=v;LM.rect=null;LM.clicks=[];render()}
+  else if(id==='tile'){const n=parseInt(v,10);if(n>=12&&n<=300){S.finder.tile=n;render()}}
+  else if(id==='lm-time'){S.finder.obs.time=v;render()}
+  else if(id==='timeFrom'){S.finder.obs.timeFrom=v;render()}
+  else if(id==='timeTo'){S.finder.obs.timeTo=v;render()}
+  else if(id==='lm-rk'){S.finder.obs.rk=v;render()}
+  else if(id==='lm-dk'){S.finder.obs.dk=v;render()}
+  else if(id==='lm-file'&&ev.target.files&&ev.target.files[0]){loadScreenshotFile(ev.target.files[0]);ev.target.value=''}
   else if(id==='imp'&&ev.target.files[0]){const f=new FileReader();f.onload=()=>{try{const d=JSON.parse(f.result);
       if(!Array.isArray(d.matches)||!Array.isArray(d.heroes))throw 0;
       if(d.v!==2)upgradeData(d.matches,Array.isArray(d.log)?d.log:[],d.heroes);if(d.meta)d.meta.dv=2;
       setHeroes(d.heroes);S.matches=d.matches;S.log=Array.isArray(d.log)?d.log:[];Object.assign(S.meta,d.meta||{});Object.assign(S.set,d.set||{},{key:S.set.key});
-      DB.set('heroes',S.heroes);DB.set('matches',S.matches);saveLog();saveMeta();saveSet();S.fb=Core.fitFeedback(S.log);retrain();toast('Backup restored.');render();
+      if(Array.isArray(d.confirmed))S.finder.confirmed=d.confirmed.filter(x=>Array.isArray(x.heroes)&&x.heroes.length===10);
+      if(d.pickStats&&d.pickStats.counts){S.pickStats=d.pickStats;DB.set('pickStats',S.pickStats);}
+      DB.set('heroes',S.heroes);DB.set('matches',S.matches);saveLog();saveMeta();saveSet();saveFinder();S.fb=Core.fitFeedback(S.log);retrain();toast('Backup restored.');render();
     }catch(e){toast('That file is not a Dota Draft Lab backup.')}};f.readAsText(ev.target.files[0])}
 });
 loadAll().then(()=>{if(!S.heroes.length)setTab('data');else render()});

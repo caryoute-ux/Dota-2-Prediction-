@@ -1,7 +1,7 @@
 // Keeps the app opening without a connection. The page itself is always fetched fresh when online,
 // so new versions arrive on the next open. API calls are never cached.
-const CACHE = 'draft-lab-v1';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'draft-lab-v3';
+const SHELL = ['./', 'index.html', 'hero-templates.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
